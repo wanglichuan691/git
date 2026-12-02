@@ -1,0 +1,50 @@
+# TinyDrive 一键部署：MySQL 8 + 应用本体
+# 首次启动时 ./sql 下的迁移脚本按文件名序自动执行（docker-entrypoint-initdb.d）。
+# 应用为静态二进制（FROM scratch），与 mysql 共享网络命名空间，经 127.0.0.1 直连。
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: tinydrive
+      MYSQL_USER: tinydrive
+      MYSQL_PASSWORD: tinydrive_pass
+    ports:
+      - "9000:9000"  # app 共享此命名空间，对外端口在这里映射
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./sql:/docker-entrypoint-initdb.d:ro
+      - ./data:/data  # 与 app 共享的数据目录（文件实体、日志）
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-prootpass"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    network_mode: service:mysql  # 共享网络栈：免 DNS（静态二进制），127.0.0.1 直连
+    depends_on:
+      mysql:
+        condition: service_healthy  # 等 MySQL 就绪再起，应用启动即建连接池
+    volumes:
+      - ./data:/data  # 文件实体和日志保存在宿主机项目的 data/ 下
+
+  ai:
+    build:
+      context: .
+      dockerfile: ai_service/Dockerfile
+    network_mode: service:mysql  # 同一网络栈：C++ 经 127.0.0.1:8000 派发，回调 127.0.0.1:9000
+    depends_on:
+      app:
+        condition: service_started
+    volumes:
+      - ./data:/data:ro  # AI 服务只读文件实体
+      - ./ai_service/config:/ai/config:ro
+      - chat_data:/chat-state
+    environment:
+      SERVICE_TOKEN: tinydrive-internal-dev-token  # 与 C++ 默认 -ait 一致，生产必须覆盖
+
+volumes:
+  mysql_data:
+  chat_data:

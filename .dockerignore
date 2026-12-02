@@ -1,0 +1,8 @@
+build/
+/data/
+/ai_service/config/chat.json
+.git/
+*.log
+server
+root/
+test_pressure/

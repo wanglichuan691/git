@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+pypdf
+python-docx
+openpyxl
+mcp==1.30.0

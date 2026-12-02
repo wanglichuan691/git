@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyDrive</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    min-height: 100vh;
+    padding: clamp(12px, 4vw, 48px);
+    background: #f0f2f5;
+    color: #202124;
+    font-family: system-ui, sans-serif;
+  }
+  .card {
+    width: min(100%, 28rem);
+    padding: clamp(16px, 3vw, 32px);
+    background: #fff;
+    border: 1px solid #e6e9ef;
+    border-radius: 12px;
+    box-shadow: 0 4px 20px rgba(32,33,36,.08);
+  }
+  .card.signed-in { width: min(100%, 75rem); align-self: start; }
+  h1 { font-size: clamp(20px, 3vw, 26px); margin-bottom: 20px; color: #1a73e8; }
+  #auth input { width: 100%; padding: 10px; margin-bottom: 12px;
+          border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+  button { padding: 10px 16px; border: none; border-radius: 4px;
+           background: #1a73e8; color: #fff; font-size: 14px; cursor: pointer; }
+  button.secondary { background: #5f6368; }
+  button.small { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+  button:disabled { opacity: .55; cursor: default; }
+  .msg { margin-top: 12px; font-size: 13px; overflow-wrap: anywhere; }
+  .msg:empty { display: none; }
+  .msg.error { color: #d93025; }
+  .msg.ok { color: #188038; }
+  .user-row, .share-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    overflow-wrap: anywhere;
+  }
+  .user-row { margin-bottom: 16px; }
+  .user-actions { display: flex; flex: none; gap: 6px; }
+  .assistant-jump { display: none; }
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 30%, 22rem);
+    align-items: start;
+    gap: clamp(14px, 2vw, 26px);
+  }
+  .files-pane { min-width: 0; container-type: inline-size; }
+  .upload-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    padding: 12px;
+    border: 1px solid #e6e9ef;
+    border-radius: 8px;
+    background: #f8faff;
+  }
+  .upload-row input[type=file] { flex: 1; min-width: 0; font: inherit; font-size: 13px; }
+  .upload-row button { flex: none; }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+  .size-column { width: 7rem; }
+  .actions-column { width: 15.5rem; }
+  th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #e9edf3; }
+  th { background: #f6f8fb; color: #5f6368; font-weight: 500; }
+  .file-name { overflow-wrap: anywhere; }
+  .file-size { white-space: nowrap; }
+  .file-actions, .tags:not(:empty) { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tags:not(:empty) { margin-top: 4px; }
+  .empty { color: #999; text-align: center; padding: 20px; font-size: 13px; }
+  .tag { display: inline-block; background: #e8f0fe; color: #1a73e8; border-radius: 10px;
+         padding: 1px 8px; font-size: 11px; max-width: 100%; overflow-wrap: anywhere; }
+  .tag.pending { background: #fef7e0; color: #b06000; }
+  .share-result {
+    margin-top: 16px;
+    padding: 12px;
+    border: 1px solid #d6e4fa;
+    border-radius: 8px;
+    background: #f5f8ff;
+  }
+  .share-heading { flex-wrap: wrap; }
+  .share-heading h2 { font-size: 14px; }
+  .share-status { margin-top: 4px; color: #5f6368; font-size: 13px; }
+  .share-url {
+    display: block;
+    margin-top: 10px;
+    color: #1558b0;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .assistant {
+    position: sticky;
+    top: 16px;
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid #d6e4fa;
+    border-radius: 10px;
+    background: #f8faff;
+  }
+  .assistant h2 { color: #174a88; font-size: 16px; }
+  .assistant-label {
+    display: block;
+    margin-top: 12px;
+    color: #424b59;
+    font-size: 13px;
+  }
+  .assistant select, .assistant input[type=text] {
+    width: 100%;
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid #cbd5e4;
+    border-radius: 6px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+  }
+  .assistant select { margin-top: 4px; text-overflow: ellipsis; }
+  .assistant-model-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .assistant-model-row select { margin: 0; }
+  .assistant-model-status:empty { display: none; }
+  .assistant-model-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .assistant-model-header .assistant-label { margin: 0; }
+  .assistant-access-dialog {
+    width: min(24rem, calc(100% - 32px));
+    margin: auto;
+    padding: 20px;
+    border: 1px solid #d6e4fa;
+    border-radius: 12px;
+    box-shadow: 0 12px 36px rgba(32,33,36,.18);
+    color: inherit;
+  }
+  .assistant-access-dialog::backdrop { background: rgba(27, 36, 50, .36); }
+  .assistant-access-dialog h2 { font-size: 18px; }
+  .assistant-access-dialog input {
+    width: 100%;
+    margin-top: 4px;
+    padding: 8px;
+    border: 1px solid #cbd5e4;
+    border-radius: 6px;
+    font: inherit;
+  }
+  .assistant-access-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .assistant-conversation-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .assistant-conversation-row select { margin: 0; }
+  .assistant-context-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 8px;
+    color: #424b59;
+    font-size: 12px;
+  }
+  .assistant-chat {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    height: clamp(14rem, 37vh, 22rem);
+    overflow-y: auto;
+    margin: 12px 0;
+    padding: 10px;
+    border: 1px solid #e1e9f5;
+    border-radius: 8px;
+    background: #fff;
+    overscroll-behavior: contain;
+  }
+  .assistant-message {
+    flex: none;
+    max-width: 100%;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #edf4ff;
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .assistant-message.user { align-self: flex-end; background: #1a73e8; color: #fff; }
+  .assistant-message.summary { background: #f3f5f8; }
+  .assistant-source {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #d6e4fa;
+    color: #424b59;
+    font-size: 12px;
+  }
+  .assistant-web-sources a {
+    display: block;
+    margin-top: 3px;
+    color: #1558b0;
+  }
+  .assistant-search-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0;
+    font-size: 13px;
+  }
+  .assistant-search-option:has(input:disabled) { color: #5f6368; }
+  .assistant-message label { cursor: pointer; }
+  .assistant-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-top: 8px;
+  }
+  .assistant-tags input { margin-right: 4px; }
+  .assistant-tag-note { margin-top: 6px; }
+  .assistant-prompts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  button.assistant-suggestion { background: #e8f0fe; color: #174a88; }
+  .assistant-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .assistant-notice { margin-top: 8px; color: #5f6368; font-size: 12px; overflow-wrap: anywhere; }
+  .assistant-cancel { margin-top: 8px; }
+  @media (max-width: 760px) {
+    .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+    .assistant { position: static; }
+    .assistant-jump { display: inline-block; }
+  }
+  @container (max-width: 32rem) {
+    table, tbody { display: block; }
+    colgroup { display: none; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .file-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid #e9edf3;
+    }
+    .file-row td { display: block; min-width: 0; padding: 0; border: 0; }
+    .file-row td:last-child { grid-column: 1 / -1; }
+    .file-size { text-align: right; }
+  }
+</style>
+</head>
+<body>
+<main class="card" id="workspace">
+  <h1>TinyDrive 云存储</h1>
+  <div id="auth">
+    <input id="username" type="text" placeholder="用户名" autocomplete="username">
+    <input id="password" type="password" placeholder="密码" autocomplete="current-password">
+    <button onclick="login()">登录</button>
+    <button class="secondary" onclick="register_()">注册</button>
+  </div>
+  <div id="panel" hidden>
+    <div class="user-row">
+      <span>你好，<b id="who"></b></span>
+      <div class="user-actions">
+        <button type="button" class="small assistant-jump" onclick="focusAssistant()">AI 客服</button>
+        <button class="secondary small" onclick="logout()">退出</button>
+      </div>
+    </div>
+    <div class="workspace-grid">
+      <div class="files-pane">
+        <div class="upload-row">
+          <input type="file" id="fileInput">
+          <button onclick="upload()">上传</button>
+        </div>
+        <table role="table">
+          <colgroup><col><col class="size-column"><col class="actions-column"></colgroup>
+          <thead><tr><th scope="col">文件名</th><th scope="col">大小</th><th scope="col">操作</th></tr></thead>
+          <tbody id="fileList"></tbody>
+        </table>
+        <div class="empty" id="emptyTip">暂无文件，上传一个试试吧</div>
+        <section class="share-result" id="shareResult" hidden aria-labelledby="shareTitle">
+          <div class="share-heading">
+            <div>
+              <h2 id="shareTitle">分享链接</h2>
+              <p class="share-status" id="shareStatus" role="status"></p>
+            </div>
+            <button type="button" class="small" onclick="copyShareLink()">复制链接</button>
+          </div>
+          <a class="share-url" id="shareUrl" target="_blank" rel="noopener noreferrer"></a>
+        </section>
+      </div>
+      <aside class="assistant" id="assistant" aria-labelledby="assistantTitle">
+        <h2 id="assistantTitle" tabindex="-1">AI 客服</h2>
+        <label class="assistant-label" for="assistantConversation">会话</label>
+        <div class="assistant-conversation-row">
+          <select id="assistantConversation" onchange="chooseAssistantConversation(this.value)" disabled>
+            <option value="">暂无会话</option>
+          </select>
+          <button type="button" class="small assistant-suggestion" id="assistantNew"
+                  onclick="newAssistantConversation()" disabled>新建</button>
+          <button type="button" class="small secondary" id="assistantDelete"
+                  onclick="deleteAssistantConversation()" disabled>删除</button>
+        </div>
+        <div class="assistant-context-row">
+          <span id="assistantUsage">0 / 5 个会话</span>
+          <button type="button" class="small assistant-suggestion" id="assistantCompact"
+                  onclick="compactAssistantConversation()" disabled>压缩上下文</button>
+        </div>
+        <p class="assistant-notice assistant-model-status" id="assistantConversationStatus" role="status"></p>
+        <div class="assistant-model-header">
+          <label class="assistant-label" for="assistantModel">大模型</label>
+          <button type="button" class="small assistant-suggestion" id="assistantUnlock"
+                  aria-haspopup="dialog" onclick="openAssistantAccess()">输入开通码</button>
+        </div>
+        <div class="assistant-model-row">
+          <select id="assistantModel" disabled>
+            <option value="">先获取模型</option>
+          </select>
+          <button type="button" class="small assistant-suggestion" id="assistantModelFetch"
+                  onclick="fetchAssistantModels()">获取模型</button>
+        </div>
+        <p class="assistant-notice assistant-model-status" id="assistantModelStatus" role="status"></p>
+        <label class="assistant-label" for="assistantFile">问答文件</label>
+        <select id="assistantFile" onchange="saveAssistantFileSelection()" disabled aria-describedby="assistantNotice">
+          <option value="">选择文件进行问答</option>
+        </select>
+        <div class="assistant-chat" id="assistantChat" role="log" aria-label="客服对话" tabindex="0"></div>
+        <div class="assistant-prompts" id="assistantPrompts">
+          <button type="button" class="small assistant-suggestion" onclick="askAssistant('总结文件')">文件摘要</button>
+          <button type="button" class="small assistant-suggestion" onclick="askAssistant('提取关键词')">关键词</button>
+          <button type="button" class="small assistant-suggestion" onclick="askAssistant('查看分类和标签')">分类与标签</button>
+        </div>
+        <label class="assistant-search-option">
+          <input type="checkbox" id="assistantWebSearch" onchange="updateAssistantControls()"
+                 aria-describedby="assistantNotice"> 联网搜索
+        </label>
+        <form class="assistant-form" onsubmit="submitAssistantQuestion(event)">
+          <input type="text" id="assistantQuestion" aria-label="向 AI 客服提问"
+                 aria-describedby="assistantNotice" placeholder="例如：怎么分享文件？"
+                 maxlength="300" autocomplete="off" required>
+          <button type="submit" class="small" id="assistantSend">发送</button>
+        </form>
+        <p class="assistant-notice" id="assistantNotice">自由问答会发送至中转站。选择文件后可以根据文件内容提问。</p>
+        <button type="button" class="small secondary assistant-cancel" id="assistantCancel"
+                onclick="cancelAssistantAnalysis()" hidden>取消分析</button>
+      </aside>
+    </div>
+  </div>
+  <div class="msg" id="msg" role="status"></div>
+</main>
+<dialog class="assistant-access-dialog" id="assistantAccessDialog" aria-labelledby="assistantAccessTitle"
+        onclose="clearAssistantAccess()">
+  <form onsubmit="submitAssistantAccess(event)">
+    <h2 id="assistantAccessTitle">开通大模型问答</h2>
+    <label class="assistant-label" for="assistantAccessCode">管理员提供的开通码</label>
+    <input type="password" id="assistantAccessCode" maxlength="256" autocomplete="off"
+           aria-describedby="assistantAccessStatus" required autofocus>
+    <p class="msg error" id="assistantAccessStatus" role="status"></p>
+    <div class="assistant-access-actions">
+      <button type="button" class="small secondary" onclick="this.closest('dialog').close()">取消</button>
+      <button type="submit" class="small" id="assistantAccessSubmit">开通</button>
+    </div>
+  </form>
+</dialog>
+<script src="/app.js?v=mcp-assistant"></script>
+</body>
+</html>

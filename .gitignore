@@ -1,0 +1,10 @@
+build/
+build-static/
+/data/
+/ai_service/config/chat.json
+*.o
+server
+ai_service/venv/
+__pycache__/
+
+/cloudflared-linux-amd64

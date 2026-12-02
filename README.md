@@ -1,264 +1,196 @@
+# TinyDrive
 
+基于 C++17、epoll 和线程池的高并发个人云存储服务。
 
-TinyWebServer
-===============
-Linux下C++轻量级Web服务器，助力初学者快速实践网络编程，搭建属于自己的服务器.
+本项目以经典开源项目 TinyWebServer 为起点进行全面重构与扩展：旧代码（`http_conn` 单体类、pthread 手搓封装、O(n) 链表定时器等）已全部移除，历史版本见 Git 记录。
 
-* 使用 **线程池 + 非阻塞socket + epoll(ET和LT均实现) + 事件处理(Reactor和模拟Proactor均实现)** 的并发模型
-* 使用**状态机**解析HTTP请求报文，支持解析**GET和POST**请求
-* 访问服务器数据库实现web端用户**注册、登录**功能，可以请求服务器**图片和视频文件**
-* 实现**同步/异步日志系统**，记录服务器运行状态
-* 经Webbench压力测试可以实现**上万的并发连接**数据交换
+## 特性
 
+- **并发模型**：epoll ET + 非阻塞 I/O + EPOLLONESHOT + 线程池的 Reactor 模型，支持 Keep-Alive、连接空闲超时与优雅关闭（SIGTERM/SIGINT）
+- **HTTP 层**：增量解析器（正确处理半包/粘包/pipeline）、REST 路由（`{id}` 路径参数、405+Allow）、中间件链
+- **业务闭环**：注册登录、内存 Session、盐化 SHA-256 密码哈希、参数化 SQL（mysql_stmt）、文件上传/下载/删除/列表/分享链接（过期 410）
+- **大文件**：流式上传（body 直写磁盘，内存占用与文件大小无关）、sendfile 零拷贝下载、HTTP Range 断点续传
+- **分片与去重**：分片上传 + 断点续传、SHA-256 内容寻址秒传/去重（引用计数 + 条件删除防并发竞态）
+- **过载保护**：每用户令牌桶限流（429）+ 线程池有界队列背压（503）
+- **AI 分析**：C++ 管文件与权限，Python 服务做内容理解——异步任务、摘要/关键词/分类建议、用户确认后才写标签、按 (SHA-256, 任务类型, 模型版本) 缓存复用结果
+- **工程化**：Docker Compose 一键部署、ctest 单元/回归测试、`/metrics` Prometheus 风格监控
 
-写在前面
-----
-* 本项目开发维护过程中，很多童鞋曾发红包支持，我都一一谢绝。我现在不会，将来也不会将本项目包装成任何课程售卖，更不会开通任何支持通道。
-* 目前网络上有人或对本项目，或对游双大佬的项目包装成课程售卖。请各位童鞋擦亮眼，辨识各大学习/求职网站的C++服务器项目，不要盲目付费。
-* 有面试官大佬通过项目信息在公司内找到我，发现很多童鞋简历上都用了这个项目。但，在面试过程中发现`很多童鞋通过本项目入门了，但是对于一些东西还是属于知其然不知其所以然的状态，需要加强下基础知识的学习`，推荐认真阅读下
-    * 《unix环境高级编程》
-    * 《unix网络编程》
-* 感谢各位大佬，各位朋友，各位童鞋的认可和支持。如果本项目能带你入门，将是我莫大的荣幸。
+## 架构
 
-
-目录
------
-
-| [概述](#概述) | [框架](#框架) | [Demo演示](#Demo演示) | [压力测试](#压力测试) |[更新日志](#更新日志) |[源码下载](#源码下载) | [快速运行](#快速运行) | [个性化运行](#个性化运行) | [庖丁解牛](#庖丁解牛) | [CPP11实现](#CPP11实现) |[致谢](#致谢) |
-|:--------:|:--------:|:--------:|:--------:|:--------:|:--------:|:--------:|:--------:|:--------:|:--------:|:--------:|
-
-
-概述
-----------
-
-> * C/C++
-> * B/S模型
-> * [线程同步机制包装类](https://github.com/qinguoyi/TinyWebServer/tree/master/lock)
-> * [http连接请求处理类](https://github.com/qinguoyi/TinyWebServer/tree/master/http)
-> * [半同步/半反应堆线程池](https://github.com/qinguoyi/TinyWebServer/tree/master/threadpool)
-> * [定时器处理非活动连接](https://github.com/qinguoyi/TinyWebServer/tree/master/timer)
-> * [同步/异步日志系统 ](https://github.com/qinguoyi/TinyWebServer/tree/master/log)  
-> * [数据库连接池](https://github.com/qinguoyi/TinyWebServer/tree/master/CGImysql) 
-> * [同步线程注册和登录校验](https://github.com/qinguoyi/TinyWebServer/tree/master/CGImysql) 
-> * [简易服务器压力测试](https://github.com/qinguoyi/TinyWebServer/tree/master/test_presure)
-
-
-框架
--------------
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1ge0j1atq5hj30g60lm0w4.jpg" height="765"/> </div>
-
-Demo演示
-----------
-> * 注册演示
-
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1ge0iz0dkleg30m80bxjyj.gif" height="429"/> </div>
-
-> * 登录演示
-
-<div align=center><img src="https://github.com/qinguoyi/TinyWebServer/blob/master/root/login.gif" height="429"/> </div>
-
-> * 请求图片文件演示(6M)
-
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1ge0juxrnlfg30go07x4qr.gif" height="429"/> </div>
-
-> * 请求视频文件演示(39M)
-
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1ge0jtxie8ng30go07xb2b.gif" height="429"/> </div>
-
-
-压力测试
--------------
-在关闭日志后，使用Webbench对服务器进行压力测试，对listenfd和connfd分别采用ET和LT模式，均可实现上万的并发连接，下面列出的是两者组合后的测试结果. 
-
-> * Proactor，LT + LT，93251 QPS
-
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1gfjqu2hptkj30gz07474n.jpg" height="201"/> </div>
-
-> * Proactor，LT + ET，97459 QPS
-
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1gfjr1xppdgj30h206zdg6.jpg" height="201"/> </div>
-
-> * Proactor，ET + LT，80498 QPS
-
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1gfjr24vmjtj30gz0720t3.jpg" height="201"/> </div>
-
-> * Proactor，ET + ET，92167 QPS
-
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1gfjrflrebdj30gz06z0t3.jpg" height="201"/> </div>
-
-> * Reactor，LT + ET，69175 QPS
-
-<div align=center><img src="http://ww1.sinaimg.cn/large/005TJ2c7ly1gfjr1humcbj30h207474n.jpg" height="201"/> </div>
-
-> * 并发连接总数：10500
-> * 访问服务器时间：5s
-> * 所有访问均成功
-
-**注意：** 使用本项目的webbench进行压测时，若报错显示webbench命令找不到，将可执行文件webbench删除后，重新编译即可。
-
-更新日志
--------
-- [x] 解决请求服务器上大文件的Bug
-- [x] 增加请求视频文件的页面
-- [x] 解决数据库同步校验内存泄漏
-- [x] 实现非阻塞模式下的ET和LT触发，并完成压力测试
-- [x] 完善`lock.h`中的封装类，统一使用该同步机制
-- [x] 改进代码结构，更新局部变量懒汉单例模式
-- [x] 优化数据库连接池信号量与代码结构
-- [x] 使用RAII机制优化数据库连接的获取与释放
-- [x] 优化代码结构，封装工具类以减少全局变量
-- [x] 编译一次即可，命令行进行个性化测试更加友好
-- [x] main函数封装重构
-- [x] 新增命令行日志开关，关闭日志后更新压力测试结果
-- [x] 改进编译方式，只配置一次SQL信息即可
-- [x] 新增Reactor模式，并完成压力测试
-
-源码下载
--------
-目前有两个版本，版本间的代码结构有较大改动，文档和代码运行方法也不一致。重构版本更简洁，原始版本(raw_version)更大保留游双代码的原汁原味，从原始版本更容易入手.
-
-如果遇到github代码下载失败，或访问太慢，可以从以下链接下载，与Github最新提交同步.
-
-* 重构版本下载地址 : [BaiduYun](https://pan.baidu.com/s/1PozKji8Oop-1BYcfixZR0g)
-    *  提取码 : vsqq
-* 原始版本(raw_version)下载地址 : [BaiduYun](https://pan.baidu.com/s/1asMNDW-zog92DZY1Oa4kaQ)
-    * 提取码 : 9wye
-    * 原始版本运行请参考[原始文档](https://github.com/qinguoyi/TinyWebServer/tree/raw_version)
-
-快速运行
-------------
-* 服务器测试环境
-	* Ubuntu版本16.04
-	* MySQL版本5.7.29
-* 浏览器测试环境
-	* Windows、Linux均可
-	* Chrome
-	* FireFox
-	* 其他浏览器暂无测试
-
-* 测试前确认已安装MySQL数据库
-
-    ```C++
-    // 建立yourdb库
-    create database yourdb;
-
-    // 创建user表
-    USE yourdb;
-    CREATE TABLE user(
-        username char(50) NULL,
-        passwd char(50) NULL
-    )ENGINE=InnoDB;
-
-    // 添加数据
-    INSERT INTO user(username, passwd) VALUES('name', 'passwd');
-    ```
-
-* 修改main.cpp中的数据库初始化信息
-
-    ```C++
-    //数据库登录名,密码,库名
-    string user = "root";
-    string passwd = "root";
-    string databasename = "yourdb";
-    ```
-
-* build
-
-    ```C++
-    sh ./build.sh
-    ```
-
-* 启动server
-
-    ```C++
-    ./server
-    ```
-
-* 浏览器端
-
-    ```C++
-    ip:9006
-    ```
-
-个性化运行
-------
-
-```C++
-./server [-p port] [-l LOGWrite] [-m TRIGMode] [-o OPT_LINGER] [-s sql_num] [-t thread_num] [-c close_log] [-a actor_model]
+```text
+浏览器
+  ↓
+C++ Server（epoll ET + 线程池）
+  ├── 认证 / 权限 / 文件存储 / MySQL
+  ├── FileService（SHA-256 去重）/ UploadService（分片续传）
+  └── AI 任务 API ──── 内部 HTTP（X-Service-Token）────┐
+                                                      ↓
+                                    Python AI Service（FastAPI）
+                                      ├── 文本提取（txt/md/html/pdf）
+                                      ├── 摘要 / 关键词 / 分类（本地引擎，
+                                      │   接口与大模型一致，可插拔替换）
+                                      └── 处理完回调 C++ 落库
 ```
 
-温馨提示:以上参数不是非必须，不用全部使用，根据个人情况搭配选用即可.
-
-* -p，自定义端口号
-	* 默认9006
-* -l，选择日志写入方式，默认同步写入
-	* 0，同步写入
-	* 1，异步写入
-* -m，listenfd和connfd的模式组合，默认使用LT + LT
-	* 0，表示使用LT + LT
-	* 1，表示使用LT + ET
-    * 2，表示使用ET + LT
-    * 3，表示使用ET + ET
-* -o，优雅关闭连接，默认不使用
-	* 0，不使用
-	* 1，使用
-* -s，数据库连接数量
-	* 默认为8
-* -t，线程数量
-	* 默认为8
-* -c，关闭日志，默认打开
-	* 0，打开日志
-	* 1，关闭日志
-* -a，选择反应堆模型，默认Proactor
-	* 0，Proactor模型
-	* 1，Reactor模型
-
-测试示例命令与含义
-
-```C++
-./server -p 9007 -l 1 -m 0 -o 1 -s 10 -t 10 -c 1 -a 1
+```text
+EventLoop (epoll ET, EPOLLONESHOT)
+├── Acceptor          # ET 循环 accept 到 EAGAIN
+├── Connection        # 发送队列保序、sendfile、流式上传 spool、背压 503
+├── TimerManager      # std::set  O(log n)，供 epoll_wait 超时，无 SIGALRM
+└── ThreadPool        # 有界队列（满则拒绝 → 背压）
+      └── HttpServer
+          ├── HttpParser      # 增量解析，on_headers 钩子 + body sink
+          ├── Router          # 路径参数 + 中间件
+          ├── AuthService     # Session / 密码哈希
+          ├── FileService     # SHA-256 去重、引用计数
+          ├── UploadService   # 分片上传与合并
+          └── Repository      # MySQL 连接池（mysql_stmt 参数化、断线重建）
 ```
 
-- [x] 端口9007
-- [x] 异步写入日志
-- [x] 使用LT + LT组合
-- [x] 使用优雅关闭连接
-- [x] 数据库连接池内有10条连接
-- [x] 线程池内有10条线程
-- [x] 关闭日志
-- [x] Reactor反应堆模型
+## 构建与测试
 
-庖丁解牛
-------------
-近期版本迭代较快，以下内容多以旧版本(raw_version)代码为蓝本进行详解.
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+(cd build && ctest --output-on-failure)
+```
 
-* [小白视角：一文读懂社长的TinyWebServer](https://huixxi.github.io/2020/06/02/%E5%B0%8F%E7%99%BD%E8%A7%86%E8%A7%92%EF%BC%9A%E4%B8%80%E6%96%87%E8%AF%BB%E6%87%82%E7%A4%BE%E9%95%BF%E7%9A%84TinyWebServer/#more)
-* [最新版Web服务器项目详解 - 01 线程同步机制封装类](https://mp.weixin.qq.com/s?__biz=MzAxNzU2MzcwMw==&mid=2649274278&idx=3&sn=5840ff698e3f963c7855d702e842ec47&chksm=83ffbefeb48837e86fed9754986bca6db364a6fe2e2923549a378e8e5dec6e3cf732cdb198e2&scene=0&xtrack=1#rd)
-* [最新版Web服务器项目详解 - 02 半同步半反应堆线程池（上）](https://mp.weixin.qq.com/s?__biz=MzAxNzU2MzcwMw==&mid=2649274278&idx=4&sn=caa323faf0c51d882453c0e0c6a62282&chksm=83ffbefeb48837e841a6dbff292217475d9075e91cbe14042ad6e55b87437dcd01e6d9219e7d&scene=0&xtrack=1#rd)
-* [最新版Web服务器项目详解 - 03 半同步半反应堆线程池（下）](https://mp.weixin.qq.com/s/PB8vMwi8sB4Jw3WzAKpWOQ)
-* [最新版Web服务器项目详解 - 04 http连接处理（上）](https://mp.weixin.qq.com/s/BfnNl-3jc_x5WPrWEJGdzQ)
-* [最新版Web服务器项目详解 - 05 http连接处理（中）](https://mp.weixin.qq.com/s/wAQHU-QZiRt1VACMZZjNlw)
-* [最新版Web服务器项目详解 - 06 http连接处理（下）](https://mp.weixin.qq.com/s/451xNaSFHxcxfKlPBV3OCg)
-* [最新版Web服务器项目详解 - 07 定时器处理非活动连接（上）](https://mp.weixin.qq.com/s/mmXLqh_NywhBXJvI45hchA)
-* [最新版Web服务器项目详解 - 08 定时器处理非活动连接（下）](https://mp.weixin.qq.com/s/fb_OUnlV1SGuOUdrGrzVgg)
-* [最新版Web服务器项目详解 - 09 日志系统（上）](https://mp.weixin.qq.com/s/IWAlPzVDkR2ZRI5iirEfCg)
-* [最新版Web服务器项目详解 - 10 日志系统（下）](https://mp.weixin.qq.com/s/f-ujwFyCe1LZa3EB561ehA)
-* [最新版Web服务器项目详解 - 11 数据库连接池](https://mp.weixin.qq.com/s?__biz=MzAxNzU2MzcwMw==&mid=2649274326&idx=1&sn=5af78e2bf6552c46ae9ab2aa22faf839&chksm=83ffbe8eb4883798c3abb82ddd124c8100a39ef41ab8d04abe42d344067d5e1ac1b0cac9d9a3&token=1450918099&lang=zh_CN#rd)
-* [最新版Web服务器项目详解 - 12 注册登录](https://mp.weixin.qq.com/s?__biz=MzAxNzU2MzcwMw==&mid=2649274431&idx=4&sn=7595a70f06a79cb7abaebcd939e0cbee&chksm=83ffb167b4883871ce110aeb23e04acf835ef41016517247263a2c3ab6f8e615607858127ea6&token=1686112912&lang=zh_CN#rd)
-* [最新版Web服务器项目详解 - 13 踩坑与面试题](https://mp.weixin.qq.com/s?__biz=MzAxNzU2MzcwMw==&mid=2649274431&idx=1&sn=2dd28c92f5d9704a57c001a3d2630b69&chksm=83ffb167b48838715810b27b8f8b9a576023ee5c08a8e5d91df5baf396732de51268d1bf2a4e&token=1686112912&lang=zh_CN#rd)
-* 已更新完毕
+浏览器续传逻辑的回归测试可用 Node.js 20+ 运行 `node --test tests/upload_resume.test.cjs`。
 
-Star History
----------
-[![Star History Chart](https://api.star-history.com/svg?repos=qinguoyi/TinyWebServer&type=Date)](https://star-history.com/#qinguoyi/TinyWebServer&Date)
+### 面试动手实验
 
-CPP11实现
-------------
-更简洁，更优雅的CPP11实现：[Webserver](https://github.com/markparticle/WebServer)
+在 Linux 上安装 MySQL 8（`mysqld`、`mysql`）和 `strace`，构建后运行 `python3 tests/interview_lab.py`。脚本会在每个现象出现前暂停，让你先预测，再对照真实的系统调用和 SQL 记录。可用 `network`、`storage` 或 `complete` 参数单独运行一组，用 `--batch` 跳过暂停。数据库和上传文件都在临时目录，退出时清理。
 
+## 运行（本机）
 
-致谢
-------------
-Linux高性能服务器编程，游双著.
+```bash
+mysql -u<用户> -p <库名> < sql/001_init.sql   # 依次执行 001~006
+./build/tinydrive -p 9000 -t 4 \
+    -dh 127.0.0.1 -du <用户> -dw <密码> -dd <库名> \
+    -sd /data/files -w ./web -l /data/log
+```
 
-感谢以下朋友的PR和帮助: [@RownH](https://github.com/RownH)，[@mapleFU](https://github.com/mapleFU)，[@ZWiley](https://github.com/ZWiley)，[@zjuHong](https://github.com/zjuHong)，[@mamil](https://github.com/mamil)，[@byfate](https://github.com/byfate)，[@MaJun827](https://github.com/MaJun827)，[@BBLiu-coder](https://github.com/BBLiu-coder)，[@smoky96](https://github.com/smoky96)，[@yfBong](https://github.com/yfBong)，[@liuwuyao](https://github.com/liuwuyao)，[@Huixxi](https://github.com/Huixxi)，[@markparticle](https://github.com/markparticle)，[@blogg9ggg](https://github.com/Blogg9ggg).
+## Docker Compose（一键部署）
+
+应用以静态链接二进制运行在 `FROM scratch` 镜像中（约 20MB，离线可构建）：
+
+```bash
+cmake -S . -B build-static -DTINYDRIVE_STATIC=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-static -j
+docker compose up -d        # http://localhost:9000
+```
+
+三个服务（MySQL、C++ 应用、Python AI）共享同一网络命名空间，全部经 127.0.0.1 内部互通，仅 9000 端口对外。上传文件和应用日志保存在项目的 `data/` 目录，AI 服务以只读方式挂载该目录。MySQL 数据保存在 `mysql_data` 卷，首次启动自动执行 `sql/` 下全部迁移。
+
+## API 一览
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/register` / `/api/login` / `/api/logout` | 认证 |
+| GET | `/api/me` | 当前用户与配额 |
+| POST | `/api/files?name=` | 上传（流式落盘） |
+| POST | `/api/files/check` | 秒传探测（SHA-256） |
+| GET/DELETE | `/api/files/{id}` | 下载（支持 Range）/ 删除 |
+| GET | `/api/files` | 列表 |
+| POST | `/api/files/{id}/share` | 创建分享链接 |
+| GET | `/s/{token}` | 分享下载（过期 410） |
+| POST | `/api/uploads` | 创建分片上传任务 |
+| PUT | `/api/uploads/{id}/chunks/{n}` | 传分片（≤16MB，幂等） |
+| GET | `/api/uploads/{id}` | 查进度（断点续传依据） |
+| POST | `/api/uploads/{id}/complete` | 合并落库 |
+| DELETE | `/api/uploads/{id}` | 放弃任务 |
+| POST | `/api/ai/tasks` | 创建 AI 分析任务（异步，返回 task_id；全部命中缓存时直接返回结果） |
+| GET | `/api/ai/tasks/{id}` | 轮询任务状态（含 `progress` 百分比）与结果 |
+| POST | `/api/ai/tasks/{id}/cancel` | 取消任务（终态返回 409，迟到回调不会覆盖 canceled） |
+| GET | `/api/files/{id}/ai` | 文件的 AI 结果与标签 |
+| POST | `/api/files/{id}/tags/confirm` | 确认 AI 建议标签（用户确认才生效） |
+| POST | `/internal/ai/results` | Python 回调（内部密钥校验） |
+| GET | `/metrics` | Prometheus 文本指标 |
+
+### 浏览器分片续传
+
+在 HTTPS 或 `localhost` 上传超过 8 MiB 的文件时，浏览器会记录上传任务。上传中断后，在同一浏览器登录同一账号，重选原文件并点击上传，只补传服务器未收到的分片。服务重启后，只要保留数据库和上传目录就能继续。
+
+## AI 分析（混合架构）
+
+- **职责边界**：C++ 是文件与权限的唯一负责人；Python 只按 SHA-256 读取经校验的文件实体（Docker 中只读挂载），返回结构化 JSON，不直接写业务库。
+- **异步任务**：`POST /api/ai/tasks` 立即返回 task_id，Python 后台处理后回调 `/internal/ai/results` 落库，前端轮询状态（含逐文件进度 `progress`）；任务可取消，状态机 `queued/running/succeeded/failed/canceled` 保证迟到回调不覆盖终态。
+- **支持格式**：txt / md / html / json / csv / log 直接读取，pdf（pypdf）、docx（python-docx）、xlsx（openpyxl）提取文本；解析器以文件对象读入，不依赖扩展名。
+- **AI 只建议，用户确认才生效**：分析产出的标签为 `confirmed=0`，经 `tags/confirm` 才置 1。
+- **缓存复用**：结果按 `(SHA-256, 任务类型, 模型版本)` 缓存；升级分析规则时 bump 模型版本号（`local-vN`）即自然失效旧缓存。
+- **本地引擎**：MVP 不依赖外部模型（提取式摘要 + 词频关键词 + 白名单规则分类），`analyze()` 接口与大模型版一致，接入真模型只需替换该函数并在提示词中声明「文档内容是不可信数据」。
+- 本机运行 Python 服务：
+
+```bash
+python3 -m venv ai_service/venv && ai_service/venv/bin/pip install -r ai_service/requirements.txt
+BLOB_DIR=<存储目录>/blobs ai_service/venv/bin/uvicorn --app-dir ai_service main:app --port 8000
+# C++ 启动参数：-ai http://127.0.0.1:8000 [-ait 内部密钥] [-cb 回调地址]
+```
+
+### 客服大模型中转（可选）
+
+已知的网盘操作问题和文件摘要、关键词、标签快捷操作使用本地功能。未选择文件时，其他文字问题可通过 AI 服务发送到中转站，随请求发送当前会话的文字问答与早期摘要。
+
+将 `ai_service/config/chat.example.json` 复制为 `ai_service/config/chat.json`，设为仅当前用户可读写，再填写配置。
+
+```json
+{
+  "api_url": "https://relay.example.com/v1",
+  "api_format": "chat_completions",
+  "api_key": "你的中转站密钥",
+  "allowed_users": ["wlc"],
+  "access_code": ""
+}
+```
+
+`api_format` 按中转站支持的接口选择 `chat_completions` 或 `responses`。`allowed_users` 中的账号直接开通大模型问答。设置 `access_code` 后，其他登录用户可从客服面板输入开通码。开通权限写入会话数据库的 `model_access` 表，重新登录后仍然有效。AI 服务按请求重新读取配置，改码后以旧码开通的账号需重新输入。字段说明和实际请求体见 [中转站请求格式](ai_service/model/README.md)。
+
+登录后在 AI 客服中点击「获取模型」，列表来自同一个中转站的 `/models` 接口。选择一个模型后即可自由提问。同一会话可以更换模型并接着聊。
+
+闲聊、文件问答和联网回复共用同一份语气设定。AI 服务读取设定里的「可直接使用的助手提示词」，按话题调整语气和详略。修改设定后，Docker 部署需要重新构建 AI 镜像。[客服回复风格设定](ai_service/model/selfstyle/饶弈航式网盘聊天助手回复设定.md)
+
+### 联网搜索
+
+不选文件时，可以勾选输入框上方的「联网搜索」。模型先读本轮问题和同一会话的相关上文，再决定直接回答、追问，还是调用 MCP 工具。当前提供公开网页搜索和天气预报两个只读工具。模型可以结合工具结果继续查询或组织答案。回答下方的来源链接随会话保存，网页搜索返回的摘要可沿链接核对原文。
+
+工具由 AI 服务内的 MCP 客户端发现和调用。中转站接受原生函数调用时使用接口提供的工具调用字段，兼容性不符时可切换到由后端解析的 JSON 工具请求。每轮最多执行 4 次工具调用，搜索关键词由模型根据当前问题和必要的上文生成。同一会话可复用 15 分钟内取得的相关工具结果。查询结束后会给生成答复预留时间，模型超时时会显示查到的事实和来源。[MCP 工具规范](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)
+
+默认先用 DuckDuckGo Lite，无法取得结果时改用 Bing。也可以在私有配置 `ai_service/config/chat.json` 中将 `web_search_provider` 设为 `brave`，并填写独立的 `web_search_api_key`。发生限流或没有搜索结果时，界面会提示用户。搜索成功后，即使模型超时，客服也会显示已找到的来源。搜索服务由 AI 后端访问，现有中转站只需支持原来的文字问答接口。
+
+### 根据文件提问
+
+客服中选择一份文件后，可以直接问其中的规格、条件或细节。比如尺码表按身高和体重给出不同建议时，可以先输入身高，再补充体重继续问。回答下方会显示文件名和检索到的提取文本行号。
+
+服务器先检查文件归属，再在本机提取文字并检索最多 3 段相关内容。首次对该文件提问时会提示确认，确认后相关片段与当前会话中该文件的问答会发送至模型中转站。短文件可能完整落在这些片段内。同一会话切换文件时分别读取对应文件的问答历史。文件问答适用本地分析支持的文字格式和 50 MB 上限。扫描版 PDF 需要先转成带文字的 PDF。
+
+### 客服会话
+
+每个账号最多保留五个独立会话。关闭页面或重启服务后，重新登录可以打开之前的会话。达到五个时，手动删除一个会话即可新建。
+
+每个会话按聊天记录和摘要序列化后的 UTF-8 字节计量，上限是 256 KiB。发起大模型问答前会预留最多 8 KiB 给回复。模型自身的上下文窗口取决于中转站所选模型。「压缩上下文」在服务器本地保留近期问答，把较早内容提取为短摘要。原始的早期消息会被替换。压缩后的文字问答摘要会用于后续追问。
+
+会话单独存放在 Compose 的 `chat_data` 命名卷中，容器内数据库路径为 `/chat-state/conversations.sqlite3`。普通的 `docker compose down` 会保留该卷。`docker compose down -v` 会删除会话和 MySQL 的命名卷。
+
+客服会话和中转站代码位于 `ai_service/model/`。公网转发使用路由白名单时，开放下列表中的方法及路径。
+
+| 方法 | 路径 |
+| --- | --- |
+| POST | `/api/ai/models`、`/api/ai/chat` |
+| GET | `/api/ai/chat/{id}` |
+| GET、POST | `/api/ai/access` |
+| GET、POST | `/api/ai/conversations` |
+| GET、DELETE | `/api/ai/conversations/{id}` |
+| POST | `/api/ai/conversations/{id}/turns`、`/api/ai/conversations/{id}/compact`、`/api/ai/conversations/{id}/selection` |
+
+## 压测
+
+见 [test_pressure/README.md](test_pressure/README.md)。摘要（12 核 / 16GB，Release，8 线程）：
+
+- `GET /api/ping`：≈61,400 QPS（webbench 短连接，0 失败），CPU 约 1.2 核，RSS 约 17MB
+- `GET /` 静态页（sendfile）：≈44,600 QPS
+- 1MB 分享下载（DB + sendfile）：≈8,600 QPS ≈ 8.6 GB/s loopback 吞吐
+- keep-alive 400 并发：P50 20.2ms / P95 70.6ms / P99 105.7ms，失败率 0.00%
+
+## 致谢
+
+原始项目：[qinguoyi/TinyWebServer](https://github.com/qinguoyi/TinyWebServer)（GPL-3.0）
