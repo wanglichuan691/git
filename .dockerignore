@@ -4,5 +4,4 @@ build/
 .git/
 *.log
 server
-root/
 test_pressure/
