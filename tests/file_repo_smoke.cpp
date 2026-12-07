@@ -2,6 +2,7 @@
 #include "repo/db.h"
 
 #include <iostream>
+#include <cstdlib>
 #include <string>
 
 namespace {
@@ -29,6 +30,10 @@ int main() {
     cfg.user = "td_test";
     cfg.password = "test_password";
     cfg.database = "tinydrive_test";
+    if (const char* value = std::getenv("TD_TEST_DB_HOST")) cfg.host = value;
+    if (const char* value = std::getenv("TD_TEST_DB_USER")) cfg.user = value;
+    if (const char* value = std::getenv("TD_TEST_DB_PASSWORD")) cfg.password = value;
+    if (const char* value = std::getenv("TD_TEST_DB_NAME")) cfg.database = value;
     cfg.pool_size = 1;
 
     auto& db = td::DbPool::instance();

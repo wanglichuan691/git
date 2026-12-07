@@ -60,6 +60,30 @@ class ConversationTests(unittest.TestCase):
         self.assertNotIn("只在本地", str(history))
         self.assertEqual(history[-1]["content"], "我的编号是多少？")
 
+    def test_model_selection_persists_and_is_scoped_to_owner(self):
+        cid = chat.create_conversation(42)["id"]
+        chat.select_model(42, cid, "saved-model")
+        self.assertEqual(chat.get_conversation(42, cid)["model"], "saved-model")
+        with self.assertRaises(chat.ConversationError) as caught:
+            chat.select_model(43, cid, "other-model")
+        self.assertEqual(caught.exception.status, 404)
+        self.assertEqual(chat.get_conversation(42, cid)["model"], "saved-model")
+
+    def test_clear_conversation_resets_messages_but_keeps_model_and_file(self):
+        created = chat.create_conversation(42)
+        cid = created["id"]
+        chat.append_turn(42, cid, "你好", "回答", "model", model="demo")
+        chat.select_file(42, cid, 15)
+        before = chat.get_conversation(42, cid)
+        cleared = chat.clear_conversation(42, cid)
+        self.assertEqual(cleared["turns"], [])
+        self.assertEqual(cleared["summary"], "")
+        self.assertEqual(cleared["model"], "demo")
+        self.assertEqual(cleared["file_id"], 15)
+        self.assertEqual(cleared["revision"], before["revision"] + 1)
+        with self.assertRaises(chat.ConversationError):
+            chat.clear_conversation(43, cid)
+
     def test_model_reply_budget_and_stale_write(self):
         cid = chat.create_conversation(42)["id"]
         snapshot = chat.get_conversation(42, cid)

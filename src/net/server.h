@@ -26,6 +26,7 @@ struct ServerOptions {
     DbConfig db;
     std::string web_root = "./web";
     std::string storage_dir = "./data";
+    std::string preview_cache_dir;  // Python 转换 PDF 的共享缓存目录
     std::string ai_service_url = "http://127.0.0.1:8000";  // Python AI 服务
     std::string ai_service_token = "tinydrive-internal-dev-token";  // 内部服务密钥
     std::string ai_callback_url;  // Python 回调地址；空则按 port 推导

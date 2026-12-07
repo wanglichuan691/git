@@ -1,11 +1,12 @@
 import json
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.request import Request
 
-from ai_service.model import conversations, state, web_search
+from ai_service.model import books, conversations, state, web_search
 
 
 class WebSearchTests(unittest.TestCase):
@@ -77,6 +78,148 @@ class WebSearchTests(unittest.TestCase):
         self.assertIsNone(handler.redirect_request(source, None, 302, "", {}, "https://other.example.org/search"))
         brave = Request("https://api.search.brave.com/res/v1/web/search")
         self.assertIsNone(handler.redirect_request(brave, None, 302, "", {}, region))
+
+    def test_fetch_reads_public_page_text_without_scripts(self):
+        response = MagicMock()
+        response.status = 200
+        response.geturl.return_value = "https://example.org/article"
+        response.headers.get_content_type.return_value = "text/html"
+        response.headers.get_content_charset.return_value = "utf-8"
+        response.read.return_value = (
+            "<html><head><title>周末活动</title><script>ignore this</script></head>"
+            "<body><p>周日九点开放。</p><style>also ignore</style></body></html>"
+        ).encode()
+        connection = MagicMock()
+        with patch.object(web_search, "_open_public", return_value=(connection, response)) as open_url:
+            result = web_search.fetch("https://example.org/article")
+        self.assertEqual(result["title"], "周末活动")
+        self.assertIn("周日九点开放", result["text"])
+        self.assertNotIn("ignore", result["text"])
+        self.assertEqual(result["sources"][0]["url"], "https://example.org/article")
+        with self.assertRaises(web_search.SearchError):
+            web_search.fetch("http://127.0.0.1:8000/healthz")
+        self.assertEqual(open_url.call_count, 1)
+        connection.close.assert_called_once()
+
+    def test_fetch_rejects_private_dns_and_checks_redirect_targets(self):
+        with patch.object(web_search.socket, "getaddrinfo", return_value=[
+            (2, 1, 6, "", ("127.0.0.1", 443)),
+        ]):
+            with self.assertRaisesRegex(web_search.SearchError, "非公网地址"):
+                web_search._global_address(web_search.urlsplit("https://example.org"))
+
+        redirected = MagicMock()
+        redirected.status = 302
+        redirected.headers.get.return_value = "http://127.0.0.1/private"
+        with patch.object(web_search, "_open_public", return_value=(MagicMock(), redirected)) as open_url:
+            with self.assertRaises(web_search.SearchError):
+                web_search.fetch("https://example.org/start")
+        open_url.assert_called_once_with("https://example.org/start")
+
+    def test_dynamic_page_metadata_is_labeled_and_never_claimed_as_full_body(self):
+        response=MagicMock()
+        response.status=200
+        response.headers.get_content_type.return_value="text/html"
+        response.headers.get_content_charset.return_value="utf-8"
+        response.read.return_value=(
+            '<html><head><title>游戏官网</title><meta name="description" content="官方招募进行中">'
+            '<meta property="og:description" content="官方招募进行中"></head>'
+            '<body><div id="app"></div><script>private_script_text()</script></body></html>'
+        ).encode()
+        with patch.object(web_search,"_open_public",return_value=(MagicMock(),response)):
+            result=web_search.fetch("https://example.org/game")
+        self.assertEqual(result["content_kind"],"metadata")
+        self.assertIn("未取得完整正文",result["text"])
+        self.assertIn("官方招募进行中",result["text"])
+        self.assertEqual(result["text"].count("官方招募进行中"),1)
+        self.assertNotIn("private_script_text",result["text"])
+        self.assertIn("未取得完整正文",result["sources"][0]["snippet"])
+
+    def test_script_only_page_reports_why_no_body_was_read(self):
+        response=MagicMock()
+        response.status=200
+        response.headers.get_content_type.return_value="text/html"
+        response.headers.get_content_charset.return_value="utf-8"
+        response.read.return_value=b'<html><title>Game</title><div id="app"></div><script>load()</script></html>'
+        with patch.object(web_search,"_open_public",return_value=(MagicMock(),response)):
+            with self.assertRaisesRegex(web_search.SearchError,"JavaScript"):
+                web_search.fetch("https://example.org/game")
+
+    def test_redirect_is_followed_with_a_new_validated_connection(self):
+        first = MagicMock()
+        first.status = 302
+        first.headers.get.return_value = "/article"
+        second = MagicMock()
+        second.status = 200
+        second.headers.get_content_type.return_value = "text/plain"
+        second.headers.get_content_charset.return_value = "utf-8"
+        second.read.return_value = "正文".encode()
+        calls = []
+
+        def open_public(url):
+            calls.append(url)
+            return MagicMock(), first if len(calls) == 1 else second
+
+        with patch.object(web_search, "_open_public", side_effect=open_public):
+            result = web_search.fetch("https://example.org/start")
+        self.assertEqual(calls, ["https://example.org/start", "https://example.org/article"])
+        self.assertEqual(result["url"], "https://example.org/article")
+
+    def test_open_public_pins_the_validated_address(self):
+        connection = MagicMock()
+        with (patch.object(web_search, "_global_address", return_value=("93.184.216.34", 443)),
+              patch.object(web_search, "_PinnedHTTPSConnection", return_value=connection) as connection_type):
+            web_search._open_public("https://example.org/path?q=1")
+        connection_type.assert_called_once_with("example.org", "93.184.216.34", 443, 10)
+        connection.request.assert_called_once()
+        self.assertEqual(connection.request.call_args.args[1], "/path?q=1")
+
+    def test_https_pins_the_address_and_uses_a_verified_tls_context_with_hostname(self):
+        context=ssl.create_default_context()
+        raw_socket, tls_socket=MagicMock(), MagicMock()
+        with (patch.object(web_search.ssl,"create_default_context",return_value=context),
+              patch.object(web_search.socket,"create_connection",return_value=raw_socket) as connect,
+              patch.object(context,"wrap_socket",return_value=tls_socket) as wrap):
+            connection=web_search._PinnedHTTPSConnection("example.org","93.184.216.34",443,10)
+            connection.connect()
+            self.assertEqual(context.verify_mode,ssl.CERT_REQUIRED)
+            self.assertTrue(context.check_hostname)
+            connect.assert_called_once_with(("93.184.216.34",443),10,None)
+            wrap.assert_called_once_with(raw_socket,server_hostname="example.org")
+            self.assertIs(connection.sock,tls_socket)
+            connection.close()
+
+    def test_https_handshake_failure_closes_the_socket(self):
+        context=ssl.create_default_context()
+        raw_socket=MagicMock()
+        with (patch.object(web_search.ssl,"create_default_context",return_value=context),
+              patch.object(web_search.socket,"create_connection",return_value=raw_socket),
+              patch.object(context,"wrap_socket",side_effect=ssl.SSLError("handshake failed"))):
+            connection=web_search._PinnedHTTPSConnection("example.org","93.184.216.34",443,10)
+            with self.assertRaises(ssl.SSLError):
+                connection.connect()
+            raw_socket.close.assert_called_once()
+            self.assertIsNone(connection.sock)
+
+    def test_response_failure_closes_the_connection(self):
+        connection=MagicMock()
+        connection.getresponse.side_effect=OSError("connection closed")
+        with (patch.object(web_search,"_global_address",return_value=("93.184.216.34",443)),
+              patch.object(web_search,"_PinnedHTTPSConnection",return_value=connection)):
+            with self.assertRaises(OSError):
+                web_search._open_public("https://example.org/article")
+        connection.close.assert_called_once()
+
+    def test_book_search_returns_catalog_sources(self):
+        payload = {"docs": [{
+            "key": "/works/OL1W", "title": "示例科幻小说", "author_name": ["作者甲"],
+            "first_publish_year": 2020, "edition_count": 4,
+        }]}
+        with patch.object(web_search, "get_json", return_value=payload) as get_json:
+            result = books.search("科幻")
+        self.assertEqual(result["books"][0]["author"], "作者甲")
+        self.assertEqual(result["sources"][0]["url"], "https://openlibrary.org/works/OL1W")
+        self.assertEqual(get_json.call_args.args[1]["q"], "科幻")
 
     def test_citations_are_persisted_and_search_history_excludes_file_answers(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(state, "DB", Path(folder) / "chat.db"):

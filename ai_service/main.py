@@ -9,20 +9,34 @@ import urllib.request
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
 
 from analyzer import analyze
 from extractor import extract_text
 from model.chat import router as chat_router
+from preview import PreviewError, PreviewManager
 
 # blob 实体目录：与 C++ 服务共享（Docker 中挂同一数据卷，只读使用）
 BLOB_DIR = Path(os.environ.get("BLOB_DIR", "/data/blobs"))
 # 内部服务密钥：与 C++ 启动参数 -ait 一致；本地开发有默认值，生产必须覆盖
 SERVICE_TOKEN = os.environ.get("SERVICE_TOKEN", "tinydrive-internal-dev-token")
+previews = PreviewManager(BLOB_DIR, os.environ.get("PREVIEW_CACHE_DIR", str(BLOB_DIR.parent / "previews")))
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 app = FastAPI(title="TinyDrive AI Service", docs_url=None, redoc_url=None)
 app.include_router(chat_router)
+
+
+@app.post("/internal/previews")
+def office_preview(payload: dict, x_service_token: str = Header(default="")):
+    if not SERVICE_TOKEN or x_service_token != SERVICE_TOKEN:
+        return JSONResponse(status_code=403, content={"error":"forbidden"})
+    try:
+        result = previews.request(payload.get("sha256"), payload.get("filename"), retry=payload.get("retry") is True)
+        return JSONResponse(status_code=200 if result["status"] == "ready" else 202, content=result)
+    except PreviewError as exc:
+        return JSONResponse(status_code=exc.status, content={"error":str(exc)})
 
 
 def _callback(callback_url: str, token: str, payload: dict) -> None:

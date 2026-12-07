@@ -33,7 +33,7 @@ std::optional<AiTask> AiRepo::find_task(long long id) {
 bool AiRepo::set_running(long long id, int progress) {
     return DbPool::instance()
         .exec("UPDATE ai_tasks SET status = 'running', progress = ? "
-              "WHERE id = ? AND status != 'canceled'",
+              "WHERE id = ? AND status IN ('queued', 'running')",
               {std::to_string(progress), std::to_string(id)})
         .has_value();
 }
@@ -41,7 +41,7 @@ bool AiRepo::set_running(long long id, int progress) {
 bool AiRepo::set_succeeded(long long id, const std::string& result_json) {
     return DbPool::instance()
         .exec("UPDATE ai_tasks SET status = 'succeeded', result_json = ?, progress = 100 "
-              "WHERE id = ? AND status != 'canceled'",
+              "WHERE id = ? AND status IN ('queued', 'running')",
               {result_json, std::to_string(id)})
         .has_value();
 }
@@ -49,7 +49,7 @@ bool AiRepo::set_succeeded(long long id, const std::string& result_json) {
 bool AiRepo::set_failed(long long id, const std::string& error) {
     return DbPool::instance()
         .exec("UPDATE ai_tasks SET status = 'failed', error_message = ? "
-              "WHERE id = ? AND status != 'canceled'",
+              "WHERE id = ? AND status IN ('queued', 'running')",
               {error, std::to_string(id)})
         .has_value();
 }
@@ -103,9 +103,10 @@ bool AiRepo::save_result(long long file_id, const std::string& sha256,
 
 std::vector<AiResult> AiRepo::results_for_file(long long file_id) {
     auto rows = DbPool::instance().exec(
-        "SELECT file_id, COALESCE(summary,''), COALESCE(keywords,''), "
-        "COALESCE(category,''), COALESCE(confidence,0), model_name "
-        "FROM file_ai_results WHERE file_id = ? ORDER BY id DESC",
+        "SELECT f.id, COALESCE(r.summary,''), COALESCE(r.keywords,''), "
+        "COALESCE(r.category,''), COALESCE(r.confidence,0), r.model_name "
+        "FROM files f JOIN blobs b ON b.id=f.blob_id JOIN file_ai_results r ON r.sha256=b.sha256 "
+        "WHERE f.id=? AND f.deleted_at IS NULL ORDER BY r.id DESC",
         {std::to_string(file_id)});
     std::vector<AiResult> out;
     if (rows) {

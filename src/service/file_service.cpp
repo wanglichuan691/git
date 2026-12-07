@@ -22,7 +22,7 @@ FileService::FileService(FileRepo& repo, std::string storage_dir)
 }
 
 bool FileService::valid_filename(const std::string& name) {
-    if (name.empty() || name.size() > 128) return false;
+    if (name.empty() || name.size() > 128 || name == "." || name == "..") return false;
     for (unsigned char c : name) {
         if (c == '/' || c == '\\' || c < 0x20) return false;
     }
@@ -182,8 +182,8 @@ std::optional<std::string> FileService::read_content(const FileRecord& rec) {
 }
 
 bool FileService::remove_owned(long long uid, long long file_id) {
-    auto rec = get_owned(uid, file_id);
-    if (!rec) return false;
+    auto rec = repo_.find_by_id_any(file_id);
+    if (!rec || rec->owner_id != uid) return false;
     if (rec->blob_id != 0) {
         // 事务内删 files 行 + 减引用计数，避免崩溃后计数漂移
         bool ok = DbPool::instance().exec_tx(
@@ -208,6 +208,40 @@ bool FileService::remove_owned(long long uid, long long file_id) {
         LOG_WARN("文件已从库中删除但磁盘清理失败: %s", rec->storage_path.c_str());
     }
     return true;
+}
+
+bool FileService::purge_owned(long long uid, long long file_id) {
+    return remove_owned(uid, file_id);
+}
+
+std::optional<std::string> FileService::replace_spooled(long long uid, long long file_id,
+                                                       const std::string& spool_path) {
+    auto old = get_owned(uid, file_id);
+    if (!old) { ::unlink(spool_path.c_str()); return "文件不存在"; }
+    FileRecord fresh;
+    if (auto err = save_spooled(uid, old->filename, spool_path, fresh)) return err;
+    std::vector<std::pair<std::string, std::vector<std::string>>> changes{
+        {"UPDATE files SET blob_id=?, storage_path='', size_bytes=?, updated_at=NOW() "
+         "WHERE id=? AND owner_id=? AND deleted_at IS NULL",
+         {std::to_string(fresh.blob_id), std::to_string(fresh.size_bytes),
+          std::to_string(file_id), std::to_string(uid)}},
+        {"DELETE FROM files WHERE id=?", {std::to_string(fresh.id)}},
+        {"DELETE FROM file_tags WHERE file_id=?", {std::to_string(file_id)}},
+        {"DELETE FROM file_ai_results WHERE file_id=?", {std::to_string(file_id)}},
+    };
+    if (old->blob_id) changes.push_back({
+        "UPDATE blobs SET ref_count=ref_count-1 WHERE id=? AND ref_count>0", {std::to_string(old->blob_id)}});
+    if (!DbPool::instance().exec_tx(changes)) {
+        purge_owned(uid, fresh.id);
+        return "保存修改失败";
+    }
+    if (old->blob_id) {
+        std::lock_guard<std::mutex> lock(blob_mu_);
+        if (repo_.remove_blob_if_unused(old->blob_id)) ::unlink(old->storage_path.c_str());
+    } else {
+        ::unlink(old->storage_path.c_str());
+    }
+    return std::nullopt;
 }
 
 std::vector<FileRecord> FileService::list(long long uid) {

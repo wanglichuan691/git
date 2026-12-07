@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>TinyDrive · 文件分享</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#183124;background:#f4f7f4}*{box-sizing:border-box}body{margin:0;padding:36px 18px}main{max-width:850px;margin:auto;background:white;border:1px solid #dce6dd;border-radius:18px;padding:28px}h1{font-size:23px}p{color:#64766a;line-height:1.6}input,button,textarea{font:inherit;border:1px solid #d6e1d8;border-radius:8px;padding:10px}button,a{cursor:pointer}button{background:#eaf3eb;color:#254d32}button:disabled{opacity:.5;cursor:wait}a{color:#285d3b}form{display:flex;gap:10px;flex-wrap:wrap}.file{display:flex;gap:14px;align-items:center;padding:16px 0;border-top:1px solid #e7eee8}.name{flex:1;min-width:0;overflow-wrap:anywhere}.meta{display:block;font-size:12px;color:#64766a;margin-top:5px}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}textarea{display:block;width:100%;min-height:320px;font-family:monospace;margin:16px 0}#status{color:#a63f2f;white-space:pre-wrap}[hidden]{display:none!important}@media(max-width:600px){main{padding:18px}.file{align-items:flex-start;flex-direction:column}}
+</style>
+<script src="/share.js" defer></script>
+</head>
+<body><main>
+<a href="/">TinyDrive · 云存储</a><h1 id="title">文件分享</h1><p id="details">正在检查分享…</p>
+<form id="unlock" hidden><input id="code" placeholder="输入提取码" minlength="4" maxlength="6" autocomplete="off" required aria-label="提取码"><button>提取文件</button></form>
+<p id="status" role="status"></p><div id="files"></div>
+<form id="upload" hidden><input id="newFile" type="file" required aria-label="新增文件"><button>上传到此文件夹</button></form>
+<section id="editor" hidden><h2 id="editorTitle">编辑文本</h2><textarea id="text" aria-label="文件内容" spellcheck="false"></textarea><div class="actions"><button id="save">保存修改</button><button id="closeEditor">关闭</button></div></section>
+<p>文件内容由分享者提供。可编辑分享允许修改文件内容；只读分享允许下载。</p>
+</main></body></html>

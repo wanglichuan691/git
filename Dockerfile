@@ -11,4 +11,4 @@ EXPOSE 9000
 # 故数据库地址用 127.0.0.1；数据与日志落在 /data 卷。
 ENTRYPOINT ["/app/tinydrive", "-p", "9000", "-t", "4", \
             "-dh", "127.0.0.1", "-du", "tinydrive", "-dw", "tinydrive_pass", "-dd", "tinydrive", \
-            "-w", "/web", "-sd", "/data", "-l", "/data/log"]
+            "-w", "/web", "-sd", "/data", "-pc", "/preview-cache", "-l", "/data/log"]

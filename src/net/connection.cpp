@@ -135,7 +135,12 @@ void Connection::process_next() {
         pending_.pop_front();
     }
     std::weak_ptr<Connection> weak = shared_from_this();
-    bool ok = pool_.submit([weak, req = std::move(req)]() mutable {
+    // 即使排队被拒或连接先关闭，也释放已经完整接收的临时上传文件。
+    auto spool = std::shared_ptr<std::string>(new std::string(req.spool_file), [](std::string* path) {
+        if (!path->empty()) ::unlink(path->c_str());
+        delete path;
+    });
+    bool ok = pool_.submit([weak, spool, req = std::move(req)]() mutable {
         if (auto self = weak.lock()) {
             self->run_task(std::move(req));
         }
@@ -265,6 +270,11 @@ void Connection::close() {
     loop_.del_fd(fd_);
     ::close(fd_);
     abort_spool();  // 清理未完成的上传半成品
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& request : pending_) {
+        if (!request.spool_file.empty()) ::unlink(request.spool_file.c_str());
+    }
+    pending_.clear();
 }
 
 // 头部解析完成（IO 线程）：决定是否流式接管 body。

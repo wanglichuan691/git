@@ -1,4 +1,9 @@
+#include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +19,7 @@
 #include "net/server.h"
 #include "repo/ai_repo.h"
 #include "repo/db.h"
+#include "repo/node_repo.h"
 #include "repo/share_repo.h"
 #include "repo/upload_repo.h"
 #include "repo/user_repo.h"
@@ -30,7 +36,8 @@ void usage(const char* prog) {
                  "用法: %s [-p 端口] [-t 线程数] [-m 0(LT)/1(ET)] [-q 队列上限]\n"
                  "        [-o 空闲超时秒] [-l 日志目录] [-s 同步日志]\n"
                  "        [-dh 数据库主机] [-du 用户] [-dw 密码] [-dd 库名] [-dn 连接池大小]\n"
-                 "        [-w 站点根目录]\n",
+                 "        [-w 站点根目录] [-sd 文件存储目录] [-pc Office 预览缓存目录]\n"
+                 "        [-ai AI 服务地址] [-ait 内部服务密钥] [-cb AI 回调地址]\n",
                  prog);
 }
 
@@ -152,6 +159,8 @@ int main(int argc, char* argv[]) {
             opts.web_root = argv[++i];
         } else if (!std::strcmp(argv[i], "-sd") && i + 1 < argc) {
             opts.storage_dir = argv[++i];
+        } else if (!std::strcmp(argv[i], "-pc") && i + 1 < argc) {
+            opts.preview_cache_dir = argv[++i];
         } else if (!std::strcmp(argv[i], "-ai") && i + 1 < argc) {
             opts.ai_service_url = argv[++i];
         } else if (!std::strcmp(argv[i], "-ait") && i + 1 < argc) {
@@ -179,6 +188,8 @@ int main(int argc, char* argv[]) {
     static td::ShareRepo share_repo;
     static td::UploadRepo upload_repo;
     static td::UploadService upload_service(upload_repo, file_service, opts.storage_dir);
+    static td::NodeRepo node_repo;
+    static std::recursive_mutex workspace_mu;
     // 每用户限流：20 req/s，突发 40（仅 /api 受保护接口）
     static td::RateLimiter api_limiter(20.0, 40.0);
     static td::AiRepo ai_repo;
@@ -191,6 +202,8 @@ int main(int argc, char* argv[]) {
     static const std::string ai_url = opts.ai_service_url;
     static const std::string ai_token = opts.ai_service_token;
     static const std::string ai_callback = opts.ai_callback_url;
+    static const std::string preview_cache = opts.preview_cache_dir.empty()
+        ? opts.storage_dir + "/previews" : opts.preview_cache_dir;
 
     td::Router router;
 
@@ -254,8 +267,16 @@ int main(int argc, char* argv[]) {
     // 流式接管时 body 已落盘到 req.spool_file（见下方 spool 钩子）。
     router.add(td::HttpMethod::kPost, "/api/files",
                [](const td::HttpRequest& req, td::Context& ctx) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
                    long long uid = std::atoll(ctx.attr("uid").c_str());
                    std::string name = req.query_param("name");
+                   long long parent_id = std::atoll(req.query_param("parent_id").c_str());
+                   if (!node_repo.folder_exists(uid, parent_id)) {
+                       return td::HttpResponse::error(404, "目标文件夹不存在");
+                   }
+                   if (!node_repo.name_available(uid, parent_id, name)) {
+                       return td::HttpResponse::error(409, "同目录已有同名项，请重命名后上传");
+                   }
                    td::FileRecord rec;
                    if (!req.spool_file.empty()) {
                        // 最终配额校验：以实际收到的字节数为准
@@ -275,6 +296,9 @@ int main(int argc, char* argv[]) {
                        auto err = file_service.save(uid, name, req.body, rec);
                        if (err) return td::HttpResponse::error(400, *err);
                    }
+                   if (!node_repo.set_file_parent(uid, rec.id, parent_id)) {
+                       return td::HttpResponse::error(500, "保存目标文件夹失败");
+                   }
                    return td::HttpResponse::json(
                        201, "{\"id\":" + std::to_string(rec.id) +
                             ",\"filename\":\"" + td::json_escape(rec.filename) +
@@ -285,6 +309,7 @@ int main(int argc, char* argv[]) {
     // 内容已在库则直接挂引用返回 201 {"instant":true}，否则 {"instant":false} 走正常上传。
     router.add(td::HttpMethod::kPost, "/api/files/check",
                [](const td::HttpRequest& req, td::Context& ctx) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
                    long long uid = std::atoll(ctx.attr("uid").c_str());
                    auto json = td::json_parse(req.body);
                    if (!json || !json->is_object()) {
@@ -298,8 +323,20 @@ int main(int argc, char* argv[]) {
                    if (it != obj.end() && it->second.is_number()) {
                        size = static_cast<long long>(it->second.as_number());
                    }
+                   long long parent_id = 0;
+                   it = obj.find("parent_id");
+                   if (it != obj.end() && it->second.is_number()) {
+                       parent_id = static_cast<long long>(it->second.as_number());
+                   }
                    if (sha.size() != 64 || !td::FileService::valid_filename(name) || size < 0) {
                        return td::HttpResponse::error(400, "参数非法");
+                   }
+                   if (!node_repo.folder_exists(uid, parent_id)) {
+                       return td::HttpResponse::error(404, "目标文件夹不存在");
+                   }
+                   if (size > 200LL * 1024 * 1024) return td::HttpResponse::error(413, "单文件上限 200 MB");
+                   if (!node_repo.name_available(uid, parent_id, name)) {
+                       return td::HttpResponse::error(409, "同目录已有同名项，请重命名后上传");
                    }
                    auto blob = file_repo.find_blob_by_sha256(sha);
                    if (!blob || blob->size_bytes != size) {
@@ -313,6 +350,9 @@ int main(int argc, char* argv[]) {
                    td::FileRecord rec;
                    auto err = file_service.attach_blob(uid, name, *blob, rec);
                    if (err) return td::HttpResponse::error(409, *err);
+                   if (!node_repo.set_file_parent(uid, rec.id, parent_id)) {
+                       return td::HttpResponse::error(500, "保存目标文件夹失败");
+                   }
                    return td::HttpResponse::json(
                        201, "{\"instant\":true,\"id\":" + std::to_string(rec.id) +
                             ",\"filename\":\"" + td::json_escape(rec.filename) +
@@ -323,6 +363,7 @@ int main(int argc, char* argv[]) {
     // 创建任务：POST /api/uploads  {"filename","total_size","total_chunks"}
     router.add(td::HttpMethod::kPost, "/api/uploads",
                [](const td::HttpRequest& req, td::Context& ctx) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
                    long long uid = std::atoll(ctx.attr("uid").c_str());
                    auto json = td::json_parse(req.body);
                    if (!json || !json->is_object()) {
@@ -339,6 +380,18 @@ int main(int argc, char* argv[]) {
                    if (it != obj.end() && it->second.is_number()) {
                        total_chunks = static_cast<long long>(it->second.as_number());
                    }
+                   long long parent_id = 0;
+                   it = obj.find("parent_id");
+                   if (it != obj.end() && it->second.is_number()) {
+                       parent_id = static_cast<long long>(it->second.as_number());
+                   }
+                   if (!node_repo.folder_exists(uid, parent_id)) {
+                       return td::HttpResponse::error(404, "目标文件夹不存在");
+                   }
+                   if (total_size > 200LL * 1024 * 1024) return td::HttpResponse::error(413, "单文件上限 200 MB");
+                   if (!node_repo.name_available(uid, parent_id, name)) {
+                       return td::HttpResponse::error(409, "同目录已有同名项，请重命名后上传");
+                   }
                    // 配额预检（合并落库前还会以实际大小复检）
                    auto user = user_repo.find_by_id(uid);
                    if (user && file_repo.used_bytes(uid) + total_size > user->quota_bytes) {
@@ -348,6 +401,9 @@ int main(int argc, char* argv[]) {
                    auto err = upload_service.create(uid, name, total_size,
                                                     static_cast<int>(total_chunks), up);
                    if (err) return td::HttpResponse::error(400, *err);
+                   if (!node_repo.set_upload_target(up.id, parent_id)) {
+                       return td::HttpResponse::error(500, "保存上传目标失败");
+                   }
                    return td::HttpResponse::json(201, "{\"id\":" + std::to_string(up.id) + "}");
                });
 
@@ -376,7 +432,8 @@ int main(int argc, char* argv[]) {
                    if (!up) return td::HttpResponse::error(404, "upload not found");
                    std::string out = "{\"id\":" + std::to_string(up->id) +
                                      ",\"filename\":\"" + td::json_escape(up->filename) +
-                                     "\",\"total_size\":" + std::to_string(up->total_size) +
+                                     "\",\"parent_id\":" + std::to_string(node_repo.upload_target(up->id)) +
+                                     ",\"total_size\":" + std::to_string(up->total_size) +
                                      ",\"total_chunks\":" + std::to_string(up->total_chunks) +
                                      ",\"chunks\":[";
                    bool first = true;
@@ -392,10 +449,16 @@ int main(int argc, char* argv[]) {
     // 合并落库：POST /api/uploads/{id}/complete
     router.add(td::HttpMethod::kPost, "/api/uploads/{id}/complete",
                [](const td::HttpRequest&, td::Context& ctx) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
                    long long uid = std::atoll(ctx.attr("uid").c_str());
                    auto up = upload_service.get_owned(
                        uid, std::atoll(ctx.param("id").c_str()));
                    if (!up) return td::HttpResponse::error(404, "upload not found");
+                   const long long parent_id = node_repo.upload_target(up->id);
+                   if (!node_repo.folder_exists(uid, parent_id)) return td::HttpResponse::error(404, "目标文件夹不存在");
+                   if (!node_repo.name_available(uid, parent_id, up->filename)) {
+                       return td::HttpResponse::error(409, "同目录已有同名项，请重命名后上传");
+                   }
                    // 配额复检：以任务声明的总大小为准
                    auto user = user_repo.find_by_id(uid);
                    if (user &&
@@ -405,6 +468,9 @@ int main(int argc, char* argv[]) {
                    td::FileRecord rec;
                    auto err = upload_service.complete(uid, *up, rec);
                    if (err) return td::HttpResponse::error(400, *err);
+                   if (!node_repo.set_file_parent(uid, rec.id, parent_id)) {
+                       return td::HttpResponse::error(500, "保存目标文件夹失败");
+                   }
                    return td::HttpResponse::json(
                        201, "{\"id\":" + std::to_string(rec.id) +
                             ",\"filename\":\"" + td::json_escape(rec.filename) +
@@ -510,10 +576,13 @@ int main(int argc, char* argv[]) {
     conversation_route(td::HttpMethod::kDelete, "/api/ai/conversations/{id}", "delete");
     conversation_route(td::HttpMethod::kPost, "/api/ai/conversations/{id}/turns", "turn");
     conversation_route(td::HttpMethod::kPost, "/api/ai/conversations/{id}/compact", "compact");
+    conversation_route(td::HttpMethod::kPost, "/api/ai/conversations/{id}/clear", "clear");
     conversation_route(td::HttpMethod::kPost, "/api/ai/conversations/{id}/selection", "selection");
+    conversation_route(td::HttpMethod::kPost, "/api/ai/conversations/{id}/model", "model");
 
-    router.add(td::HttpMethod::kGet, "/api/ai/chat/{id}",
-               [](const td::HttpRequest&, td::Context& ctx) {
+    const auto chat_job_route = [&](td::HttpMethod method, const char* path, const char* operation) {
+      router.add(method, path,
+               [operation](const td::HttpRequest&, td::Context& ctx) {
                    const long long uid = std::atoll(ctx.attr("uid").c_str());
                    if (uid <= 0) return td::HttpResponse::error(401, "unauthorized");
                    const std::string task_id = ctx.param("id");
@@ -523,8 +592,11 @@ int main(int argc, char* argv[]) {
                    }
                    const std::string payload =
                        "{\"owner_id\":" + std::to_string(uid) + ",\"task_id\":\"" + task_id + "\"}";
-                   return forward_chat(ai_url + "/internal/chat/status", payload, ai_token);
+                   return forward_chat(ai_url + "/internal/chat/" + operation, payload, ai_token);
                });
+    };
+    chat_job_route(td::HttpMethod::kGet, "/api/ai/chat/{id}", "status");
+    chat_job_route(td::HttpMethod::kPost, "/api/ai/chat/{id}/cancel", "cancel");
 
     // ---- AI 分析（异步任务；Python 服务做内容理解，C++ 管权限与落库）----
     // 创建任务：POST /api/ai/tasks  {"type":"summarize","file_ids":[1,2,3]}
@@ -587,6 +659,14 @@ int main(int argc, char* argv[]) {
                                all_cached = false;
                                break;
                            }
+                           std::vector<std::pair<std::string, double>> tags;
+                           if (!hit->category.empty()) tags.emplace_back(hit->category, hit->confidence);
+                           if (auto keywords = td::json_parse(hit->keywords); keywords && keywords->is_array()) {
+                               for (const auto& keyword : keywords->as_array()) {
+                                   if (keyword.is_string()) tags.emplace_back(keyword.as_string(), hit->confidence);
+                               }
+                           }
+                           ai_repo.suggest_tags(r.id, tags);
                            if (!cf) cached += ',';
                            cf = false;
                            cached += "{\"file_id\":" + std::to_string(r.id) +
@@ -662,6 +742,7 @@ int main(int argc, char* argv[]) {
     // 已取消任务的迟到回调会被 C++ 丢弃，不覆盖终态）
     router.add(td::HttpMethod::kPost, "/api/ai/tasks/{id}/cancel",
                [](const td::HttpRequest&, td::Context& ctx) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
                    long long uid = std::atoll(ctx.attr("uid").c_str());
                    long long tid = std::atoll(ctx.param("id").c_str());
                    auto task = ai_repo.find_task(tid);
@@ -741,6 +822,7 @@ int main(int argc, char* argv[]) {
     // ---- 内部接口（Python 回调；校验服务密钥，不对公网暴露）----
     router.add(td::HttpMethod::kPost, "/internal/ai/results",
                [](const td::HttpRequest& req, td::Context&) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
                    if (req.header("x-service-token") != ai_token) {
                        return td::HttpResponse::error(403, "forbidden");
                    }
@@ -754,6 +836,11 @@ int main(int argc, char* argv[]) {
                        return td::HttpResponse::error(400, "missing task_id");
                    }
                    long long tid = static_cast<long long>(tid_it->second.as_number());
+                   auto task = ai_repo.find_task(tid);
+                   if (!task) return td::HttpResponse::error(404, "task not found");
+                   if (task->status != "queued" && task->status != "running") {
+                       return td::HttpResponse::json(200, "{\"ok\":true,\"ignored\":true}");
+                   }
                    std::string status = json->get_string("status").value_or("");
                    if (status == "running") {
                        int progress = 0;
@@ -782,6 +869,8 @@ int main(int argc, char* argv[]) {
                            if (fid_it == ro.end() || !fid_it->second.is_number()) continue;
                            long long fid = static_cast<long long>(fid_it->second.as_number());
                            std::string sha = rv.get_string("sha256").value_or("");
+                           auto current = file_service.get_owned(task->owner_id, fid);
+                           if (!current || current->sha256 != sha) continue;
                            std::string summary = rv.get_string("summary").value_or("");
                            std::string category = rv.get_string("category").value_or("");
                            std::string model = rv.get_string("model").value_or("local-v2");
@@ -806,7 +895,7 @@ int main(int argc, char* argv[]) {
                            }
                            kw_json += "]";
                            if (!category.empty()) tags.emplace_back(category, conf);
-                           ai_repo.save_result(fid, sha, "summarize", model, summary,
+                           ai_repo.save_result(fid, sha, task->task_type, model, summary,
                                                kw_json, category, conf);
                            if (!tags.empty()) ai_repo.suggest_tags(fid, tags);
                        }
@@ -814,6 +903,213 @@ int main(int argc, char* argv[]) {
                    ai_repo.set_succeeded(tid, req.body);
                    return td::HttpResponse::json(200, "{\"ok\":true}");
                });
+
+    router.add(td::HttpMethod::kGet, "/api/tree", [](const td::HttpRequest&, td::Context& ctx) {
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        auto nodes = node_repo.tree(uid);
+        std::string out = "{\"folders\":[";
+        bool first = true;
+        for (const auto& node : nodes) {
+            if (!first) out += ',';
+            first = false;
+            out += "{\"id\":\"d" + std::to_string(node.id) + "\",\"parent_id\":" +
+                   (node.parent_id ? "\"d" + std::to_string(node.parent_id) + "\"" : "null") +
+                   ",\"name\":\"" + td::json_escape(node.name) + "\",\"count\":" +
+                   std::to_string(node.count) + "}";
+        }
+        return td::HttpResponse::json(200, out + "]}");
+    });
+
+    router.add(td::HttpMethod::kGet, "/api/items", [](const td::HttpRequest& req, td::Context& ctx) {
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        const long long parent_id = std::atoll(req.query_param("parent").c_str());
+        if (req.query_param("q").empty() && !node_repo.folder_exists(uid, parent_id)) {
+            return td::HttpResponse::error(404, "文件夹不存在");
+        }
+        auto items = node_repo.items(uid, parent_id,
+                                     req.query_param("q"), req.query_param("type"),
+                                     req.query_param("sort"), req.query_param("order"));
+        std::string out = "{\"items\":[";
+        bool first = true;
+        for (const auto& item : items) {
+            if (!first) out += ',';
+            first = false;
+            out += "{\"id\":\"" + item.id + "\",\"type\":\"" + item.type +
+                   "\",\"parent_id\":" + (item.parent_id ? "\"d" + std::to_string(item.parent_id) + "\"" : "null") +
+                   ",\"name\":\"" + td::json_escape(item.name) + "\",\"size\":" +
+                   std::to_string(item.size) + ",\"mtime\":\"" + item.mtime +
+                   "\",\"path\":\"" + td::json_escape(item.path) + "\"}";
+        }
+        return td::HttpResponse::json(200, out + "]}");
+    });
+
+    router.add(td::HttpMethod::kPost, "/api/folders", [](const td::HttpRequest& req, td::Context& ctx) {
+        std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        long long parent_id = 0;
+        if (auto json = td::json_parse(req.body); json && json->is_object()) {
+            auto it = json->as_object().find("parent_id");
+            if (it != json->as_object().end() && it->second.is_number()) {
+                parent_id = static_cast<long long>(it->second.as_number());
+            }
+        }
+        if (!node_repo.folder_exists(uid, parent_id)) return td::HttpResponse::error(404, "父目录不存在");
+        auto id = node_repo.create_folder(uid, parent_id, json_field(req, "name"));
+        if (!id) return td::HttpResponse::error(409, "名称为空、重复或父目录无效");
+        return td::HttpResponse::json(201, "{\"id\":\"d" + std::to_string(*id) + "\"}");
+    });
+
+    router.add(td::HttpMethod::kPatch, "/api/items/{id}", [](const td::HttpRequest& req, td::Context& ctx) {
+        std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        auto existing = node_repo.item(uid, ctx.param("id"));
+        if (!existing) return td::HttpResponse::error(404, "文件或文件夹不存在");
+        auto json = td::json_parse(req.body);
+        if (!json || !json->is_object()) return td::HttpResponse::error(400, "bad json");
+        long long parent_id = existing->parent_id;
+        auto it = json->as_object().find("parent_id");
+        if (it != json->as_object().end()) {
+            if (!it->second.is_null() && !it->second.is_number()) return td::HttpResponse::error(400, "目标目录无效");
+            parent_id = it->second.is_number() ? static_cast<long long>(it->second.as_number()) : 0;
+        }
+        int result = node_repo.rename_move(uid, ctx.param("id"), json->get_string("name").value_or(existing->name), parent_id);
+        if (result == 409) return td::HttpResponse::error(409, "同目录已有同名项");
+        if (result == 404) return td::HttpResponse::error(404, "文件或文件夹不存在");
+        if (result != 0) return td::HttpResponse::error(400, "名称或目标目录无效");
+        return td::HttpResponse::json(200, "{\"ok\":true}");
+    });
+
+    router.add(td::HttpMethod::kDelete, "/api/items/{id}", [](const td::HttpRequest&, td::Context& ctx) {
+        std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        auto batch = node_repo.soft_delete(uid, ctx.param("id"));
+        if (!batch) return td::HttpResponse::error(404, "文件或文件夹不存在");
+        return td::HttpResponse::json(200, "{\"batch_id\":\"" + *batch + "\"}");
+    });
+
+    router.add(td::HttpMethod::kGet, "/api/trash", [](const td::HttpRequest&, td::Context& ctx) {
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        auto batches = node_repo.trash(uid);
+        std::string out = "{\"batches\":[";
+        bool first = true;
+        for (const auto& batch : batches) {
+            if (!first) out += ',';
+            first = false;
+            out += "{\"batch_id\":\"" + batch.batch_id + "\",\"root_name\":\"" +
+                   td::json_escape(batch.root_name) + "\",\"item_count\":" +
+                   std::to_string(batch.item_count) + ",\"size\":" + std::to_string(batch.size) +
+                   ",\"deleted_at\":\"" + batch.deleted_at + "\",\"days_left\":" +
+                   std::to_string(batch.days_left) + ",\"original_path\":\"" + td::json_escape(batch.original_path) + "\"}";
+        }
+        return td::HttpResponse::json(200, out + "]}");
+    });
+
+    router.add(td::HttpMethod::kPost, "/api/trash/{batch}/restore", [](const td::HttpRequest&, td::Context& ctx) {
+        std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        int result = node_repo.restore(uid, ctx.param("batch"));
+        if (result == 409) return td::HttpResponse::error(409, "原位置已有同名项，请先将该项重命名或移走再恢复");
+        if (result != 0) return td::HttpResponse::error(result, "回收站批次不存在或恢复失败");
+        return td::HttpResponse::json(200, "{\"ok\":true}");
+    });
+
+    auto purge_batch = [&](long long uid, const std::string& batch) {
+        std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+        auto batches = node_repo.trash(uid);
+        if (std::none_of(batches.begin(), batches.end(), [&](const td::TrashBatch& item) {
+            return item.batch_id == batch;
+        })) return false;
+        for (const auto& file : node_repo.batch_files(uid, batch)) {
+            if (!file_service.purge_owned(uid, file.id)) return false;
+        }
+        return node_repo.delete_batch_records(uid, batch);
+    };
+    router.add(td::HttpMethod::kDelete, "/api/trash/{batch}", [purge_batch](const td::HttpRequest&, td::Context& ctx) {
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        if (!purge_batch(uid, ctx.param("batch"))) {
+            return td::HttpResponse::error(404, "回收站批次不存在或清理失败");
+        }
+        return td::HttpResponse::json(200, "{\"ok\":true}");
+    });
+    router.add(td::HttpMethod::kDelete, "/api/trash", [purge_batch](const td::HttpRequest&, td::Context& ctx) {
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        for (const auto& batch : node_repo.trash(uid)) {
+            if (!purge_batch(uid, batch.batch_id)) return td::HttpResponse::error(500, "清理失败");
+        }
+        return td::HttpResponse::json(200, "{\"ok\":true}");
+    });
+
+    router.add(td::HttpMethod::kGet, "/api/quota", [](const td::HttpRequest&, td::Context& ctx) {
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        auto user = user_repo.find_by_id(uid);
+        if (!user) return td::HttpResponse::error(404, "user gone");
+        return td::HttpResponse::json(200, "{\"used\":" + std::to_string(file_repo.used_bytes(uid)) +
+                                       ",\"total\":" + std::to_string(user->quota_bytes) + "}");
+    });
+
+    router.add(td::HttpMethod::kGet, "/api/items/{id}/content", [](const td::HttpRequest& req, td::Context& ctx) {
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        if (ctx.param("id").empty() || ctx.param("id")[0] != 'f') {
+            return td::HttpResponse::error(400, "仅支持文件预览");
+        }
+        auto node = node_repo.item(uid, ctx.param("id"));
+        if (!node) return td::HttpResponse::error(404, "file not found");
+        auto rec = file_service.get_owned(uid, node->numeric_id);
+        if (!rec) return td::HttpResponse::error(404, "file not found");
+        std::string ext = rec->filename.substr(rec->filename.rfind('.') == std::string::npos ?
+                                               rec->filename.size() : rec->filename.rfind('.') + 1);
+        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+        static const std::vector<std::string> office_ext = {
+            "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"
+        };
+        if (std::find(office_ext.begin(), office_ext.end(), ext) != office_ext.end()) {
+            if (rec->size_bytes > 50LL * 1024 * 1024) {
+                return td::HttpResponse::error(413, "Office 在线预览支持 50 MiB 以内的文件");
+            }
+            if (rec->sha256.size() != 64 || rec->sha256.find_first_not_of("0123456789abcdef") != std::string::npos) {
+                return td::HttpResponse::error(422, "请重新上传此文件后再预览");
+            }
+            const std::string path = preview_cache + "/office-v1/" + rec->sha256 + "." + ext + ".pdf";
+            const std::string payload = "{\"sha256\":\"" + rec->sha256 + "\",\"filename\":\"" +
+                td::json_escape(rec->filename) + "\",\"retry\":" + (req.query_param("retry") == "1" ? "true" : "false") + "}";
+            auto converted = td::http_post_json(ai_url + "/internal/previews", payload, ai_token, 2000);
+            if (!converted || !td::json_parse(converted->body)) {
+                return td::HttpResponse::error(503, "Office 预览服务暂不可用，请重试或下载查看");
+            }
+            if (converted->status != 200) {
+                auto response = td::HttpResponse::json(converted->status, converted->body);
+                response.headers["Cache-Control"] = "no-store";
+                if (converted->status == 202) response.headers["Retry-After"] = "1";
+                return response;
+            }
+            auto response = make_download_response(req, path, rec->filename + ".pdf", "application/pdf");
+            if (response.status == 404) return td::HttpResponse::error(503, "预览缓存暂不可用，请重试");
+            response.headers["Content-Disposition"] = "inline";
+            response.headers["Cache-Control"] = "private, no-store";
+            return response;
+        }
+        if (ext == "pdf" || ext == "svg" || ext == "bmp" || ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif" || ext == "webp") {
+            auto response = make_download_response(req, rec->storage_path, rec->filename,
+                                                   td::mime_type_of(rec->filename));
+            response.headers["Content-Disposition"] = "inline; filename=\"" + td::json_escape(rec->filename) + "\"";
+            return response;
+        }
+        static const std::vector<std::string> text_ext = {
+            "txt", "md", "markdown", "json", "csv", "log", "js", "ts", "py", "java", "go",
+            "sh", "css", "html", "sql", "yml", "yaml", "xml", "cpp", "h", "hpp", "c"
+        };
+        if (std::find(text_ext.begin(), text_ext.end(), ext) == text_ext.end()) {
+            return td::HttpResponse::error(415, "该格式暂不支持在线预览");
+        }
+        if (rec->size_bytes > 512 * 1024) return td::HttpResponse::error(413, "文本过大，请下载查看");
+        auto content = file_service.read_content(*rec);
+        if (!content) return td::HttpResponse::error(404, "file gone");
+        if (content->size() > 512 * 1024) return td::HttpResponse::error(413, "文本过大，请下载查看");
+        auto response = td::HttpResponse::text(200, std::move(*content));
+        response.headers["Content-Type"] = "text/plain; charset=utf-8";
+        response.headers["X-Content-Type-Options"] = "nosniff";
+        return response;
+    });
 
     // 列表：GET /api/files
     router.add(td::HttpMethod::kGet, "/api/files",
@@ -852,15 +1148,73 @@ int main(int argc, char* argv[]) {
     router.add(td::HttpMethod::kDelete, "/api/files/{id}",
                [](const td::HttpRequest&, td::Context& ctx) {
                    long long uid = std::atoll(ctx.attr("uid").c_str());
-                   if (!file_service.remove_owned(uid, std::atoll(ctx.param("id").c_str()))) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+                   if (!node_repo.soft_delete(uid, "f" + ctx.param("id"))) {
                        return td::HttpResponse::error(404, "file not found");
                    }
                    return td::HttpResponse::json(200, "{\"ok\":true}");
                });
 
+    router.add(td::HttpMethod::kPost, "/api/shares", [](const td::HttpRequest& req, td::Context& ctx) {
+        std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        auto json = td::json_parse(req.body);
+        if (!json || !json->is_object()) return td::HttpResponse::error(400, "bad json");
+        std::string node_id = json->get_string("node_id").value_or("");
+        long long file_id = 0, folder_id = 0;
+        if (node_id.size() > 1 && node_id[0] == 'f') {
+            file_id = std::atoll(node_id.substr(1).c_str());
+            if (!file_service.get_owned(uid, file_id)) return td::HttpResponse::error(404, "file not found");
+        } else if (node_id.size() > 1 && node_id[0] == 'd') {
+            folder_id = std::atoll(node_id.substr(1).c_str());
+            if (!node_repo.item(uid, node_id)) return td::HttpResponse::error(404, "folder not found");
+        } else {
+            return td::HttpResponse::error(404, "file or folder not found");
+        }
+        int days = 7;
+        std::string perm = "read";
+        auto& obj = json->as_object();
+        auto it = obj.find("expire_days");
+        if (it != obj.end() && it->second.is_null()) days = -1;
+        else if (it != obj.end() && it->second.is_number()) days = static_cast<int>(it->second.as_number());
+        it = obj.find("perm");
+        if (it != obj.end() && it->second.is_string()) perm = it->second.as_string();
+        std::string code = json->get_string("code").value_or("");
+        if ((days != -1 && (days < 1 || days > 365)) || (perm != "read" && perm != "write") ||
+            (!code.empty() && (code.size() < 4 || code.size() > 6 || code.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") != std::string::npos))) {
+            return td::HttpResponse::error(400, "有效期、权限或提取码无效");
+        }
+        std::string token = td::random_token();
+        if (!share_repo.create(token, file_id, folder_id, uid, days,
+                               code.empty() ? "" : td::password_hash(code), perm)) {
+            return td::HttpResponse::error(500, "create share failed");
+        }
+        return td::HttpResponse::json(201, "{\"token\":\"" + token + "\",\"url\":\"/s/" + token +
+                                       "\",\"code\":\"" + td::json_escape(code) + "\"}");
+    });
+
+    router.add(td::HttpMethod::kGet, "/api/shares", [](const td::HttpRequest&, td::Context& ctx) {
+        long long uid = std::atoll(ctx.attr("uid").c_str());
+        auto shares = share_repo.list_by_owner(uid);
+        std::string out = "{\"shares\":[";
+        bool first = true;
+        for (const auto& share : shares) {
+            if (!first) out += ',';
+            first = false;
+            out += "{\"token\":\"" + share.token + "\",\"name\":\"" + td::json_escape(share.filename) +
+                   "\",\"url\":\"/s/" + share.token + "\",\"perm\":\"" + share.perm +
+                   "\",\"expire_at\":\"" + share.expire_at + "\",\"created_at\":\"" + share.created_at +
+                   "\",\"visit_count\":" + std::to_string(share.visit_count) +
+                   ",\"has_code\":" + (share.code_hash.empty() ? "false" : "true") +
+                   ",\"valid\":" + (share.valid ? "true" : "false") + ",\"status\":\"" + share.status + "\"}";
+        }
+        return td::HttpResponse::json(200, out + "]}");
+    });
+
     // 创建分享：POST /api/files/{id}/share  {"expires_in": 秒，可选，默认一天}
     router.add(td::HttpMethod::kPost, "/api/files/{id}/share",
                [](const td::HttpRequest& req, td::Context& ctx) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
                    long long uid = std::atoll(ctx.attr("uid").c_str());
                    long long fid = std::atoll(ctx.param("id").c_str());
                    if (!file_service.get_owned(uid, fid)) {
@@ -878,7 +1232,7 @@ int main(int argc, char* argv[]) {
                        return td::HttpResponse::error(400, "有效期需在 60 秒 ~ 7 天之间");
                    }
                    std::string token = td::random_token();
-                   if (!share_repo.create(token, fid, uid, expire)) {
+                   if (!share_repo.create(token, fid, 0, uid, static_cast<int>((expire + 86399) / 86400), "", "read")) {
                        return td::HttpResponse::error(500, "create share failed");
                    }
                    return td::HttpResponse::json(
@@ -888,6 +1242,7 @@ int main(int argc, char* argv[]) {
     // 撤销分享：DELETE /api/shares/{token}
     router.add(td::HttpMethod::kDelete, "/api/shares/{token}",
                [](const td::HttpRequest&, td::Context& ctx) {
+                   std::lock_guard<std::recursive_mutex> lock(workspace_mu);
                    long long uid = std::atoll(ctx.attr("uid").c_str());
                    if (!share_repo.remove(ctx.param("token"), uid)) {
                        return td::HttpResponse::error(404, "share not found");
@@ -895,17 +1250,113 @@ int main(int argc, char* argv[]) {
                    return td::HttpResponse::json(200, "{\"ok\":true}");
                });
 
-    // 分享下载：GET /s/{token}（免登录；/s/ 不在 /api/ 下，中间件自动放行）
-    router.add(td::HttpMethod::kGet, "/s/{token}",
-               [](const td::HttpRequest& req, td::Context& ctx) {
-                   auto share = share_repo.find_by_token(ctx.param("token"));
-                   if (!share) return td::HttpResponse::error(404, "share not found");
-                   if (!share->valid) return td::HttpResponse::error(410, "share expired");
-                   auto rec = file_repo.find_by_id(share->file_id);
-                   if (!rec) return td::HttpResponse::error(404, "file gone");
-                   return make_download_response(req, rec->storage_path, rec->filename,
-                                                 td::mime_type_of(rec->filename));
-               });
+    router.add(td::HttpMethod::kGet, "/s/{token}", [](const td::HttpRequest& req, td::Context& ctx) {
+        auto share = share_repo.find_by_token(ctx.param("token"));
+        if (!share) return td::HttpResponse::error(404, "分享不存在或已取消");
+        if (!share->valid) return td::HttpResponse::error(410, "分享已过期");
+        if (req.query_param("download") != "1") {
+            auto page = req;
+            page.path = "/share.html";
+            auto response = static_files.serve(page);
+            response.headers["Cache-Control"] = "no-store";
+            response.headers["Referrer-Policy"] = "no-referrer";
+            return response;
+        }
+        if (!share->code_hash.empty() && !td::password_verify(req.query_param("code"), share->code_hash)) {
+            return td::HttpResponse::error(403, "提取码错误");
+        }
+        if (share->folder_id) return td::HttpResponse::error(400, "请选择文件下载");
+        auto rec = file_service.get_owned(share->owner_id, share->file_id);
+        if (!rec) return td::HttpResponse::error(404, "文件不存在");
+        share_repo.add_visit(share->token);
+        return make_download_response(req, rec->storage_path, rec->filename, "application/octet-stream");
+    });
+    const auto shared_file = [](const td::ShareRecord& share, const std::string& id) -> std::optional<td::FileRecord> {
+        auto node = node_repo.item(share.owner_id, id);
+        if (!node || node->type != "file") return std::nullopt;
+        if (!share.folder_id) {
+            if (node->numeric_id != share.file_id) return std::nullopt;
+            return file_service.get_owned(share.owner_id, share.file_id);
+        }
+        auto files = node_repo.folder_files(share.owner_id, share.folder_id);
+        for (const auto& file : files) if (file.id == node->numeric_id) return file;
+        return std::nullopt;
+    };
+    const auto check_share = [](const td::HttpRequest& req, const td::ShareRecord& share) {
+        if (!share.valid) return 410;
+        if (!share.code_hash.empty() && !td::password_verify(req.query_param("code"), share.code_hash)) return 403;
+        return 0;
+    };
+    router.add(td::HttpMethod::kGet, "/s/{token}/info", [check_share](const td::HttpRequest& req, td::Context& ctx) {
+        auto share = share_repo.find_by_token(ctx.param("token"));
+        if (!share) return td::HttpResponse::error(404, "分享不存在或已取消");
+        if (int err = check_share(req, *share)) return td::HttpResponse::error(err, err == 403 ? "请输入正确的提取码" : "分享已过期");
+        std::vector<td::FileRecord> files;
+        if (share->folder_id) files = node_repo.folder_files(share->owner_id, share->folder_id);
+        else if (auto file = file_service.get_owned(share->owner_id, share->file_id)) files.push_back(*file);
+        std::string out = "{\"name\":\"" + td::json_escape(share->filename) + "\",\"perm\":\"" + share->perm +
+            "\",\"folder\":" + (share->folder_id ? "true" : "false") + ",\"expire_at\":\"" + share->expire_at + "\",\"files\":[";
+        bool first = true;
+        for (const auto& file : files) {
+            if (!first) out += ',';
+            first = false;
+            out += "{\"id\":\"f" + std::to_string(file.id) + "\",\"name\":\"" + td::json_escape(file.filename) +
+                "\",\"size\":" + std::to_string(file.size_bytes) + "}";
+        }
+        share_repo.add_visit(share->token);
+        auto response = td::HttpResponse::json(200, out + "]}");
+        response.headers["Cache-Control"] = "no-store";
+        return response;
+    });
+    router.add(td::HttpMethod::kGet, "/s/{token}/{id}", [shared_file, check_share](const td::HttpRequest& req, td::Context& ctx) {
+        auto share = share_repo.find_by_token(ctx.param("token"));
+        if (!share) return td::HttpResponse::error(404, "分享不存在或已取消");
+        if (int err = check_share(req, *share)) return td::HttpResponse::error(err, "提取码错误或分享已过期");
+        auto file = shared_file(*share, ctx.param("id"));
+        if (!file) return td::HttpResponse::error(404, "文件不存在");
+        return make_download_response(req, file->storage_path, file->filename, "application/octet-stream");
+    });
+    router.add(td::HttpMethod::kPut, "/s/{token}/{id}", [shared_file, check_share](const td::HttpRequest& req, td::Context& ctx) {
+        std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+        auto share = share_repo.find_by_token(ctx.param("token"));
+        if (!share) return td::HttpResponse::error(404, "分享不存在或已取消");
+        if (int err = check_share(req, *share)) return td::HttpResponse::error(err, "提取码错误或分享已过期");
+        if (share->perm != "write") return td::HttpResponse::error(403, "此分享为只读");
+        auto file = shared_file(*share, ctx.param("id"));
+        if (!file) return td::HttpResponse::error(404, "文件不存在");
+        if (req.spool_file.empty()) return td::HttpResponse::error(400, "缺少文件内容");
+        struct stat st;
+        if (::stat(req.spool_file.c_str(), &st)) return td::HttpResponse::error(500, "临时文件丢失");
+        auto user = user_repo.find_by_id(share->owner_id);
+        if (!user || file_repo.used_bytes(share->owner_id) - file->size_bytes + st.st_size > user->quota_bytes) {
+            return td::HttpResponse::error(413, "分享者配额不足");
+        }
+        if (auto error = file_service.replace_spooled(share->owner_id, file->id, req.spool_file)) {
+            return td::HttpResponse::error(500, *error);
+        }
+        return td::HttpResponse::json(200, "{\"ok\":true}");
+    });
+    router.add(td::HttpMethod::kPost, "/s/{token}/files", [check_share](const td::HttpRequest& req, td::Context& ctx) {
+        std::lock_guard<std::recursive_mutex> lock(workspace_mu);
+        auto share = share_repo.find_by_token(ctx.param("token"));
+        if (!share) return td::HttpResponse::error(404, "分享不存在或已取消");
+        if (int err = check_share(req, *share)) return td::HttpResponse::error(err, "提取码错误或分享已过期");
+        if (share->perm != "write" || !share->folder_id) return td::HttpResponse::error(403, "此分享不允许新增文件");
+        const auto name = req.query_param("name");
+        if (!td::FileService::valid_filename(name)) return td::HttpResponse::error(400, "文件名无效");
+        if (!node_repo.name_available(share->owner_id, share->folder_id, name)) return td::HttpResponse::error(409, "已有同名项");
+        struct stat st;
+        if (req.spool_file.empty() || ::stat(req.spool_file.c_str(), &st)) return td::HttpResponse::error(400, "缺少文件内容");
+        auto user = user_repo.find_by_id(share->owner_id);
+        if (!user || file_repo.used_bytes(share->owner_id) + st.st_size > user->quota_bytes) return td::HttpResponse::error(413, "分享者配额不足");
+        td::FileRecord file;
+        if (auto error = file_service.save_spooled(share->owner_id, name, req.spool_file, file)) return td::HttpResponse::error(500, *error);
+        if (!node_repo.set_file_parent(share->owner_id, file.id, share->folder_id)) {
+            file_service.purge_owned(share->owner_id, file.id);
+            return td::HttpResponse::error(500, "保存目录失败");
+        }
+        return td::HttpResponse::json(201, "{\"id\":\"f" + std::to_string(file.id) + "\"}");
+    });
     router.add(td::HttpMethod::kPost, "/api/logout",
                [](const td::HttpRequest& req, td::Context&) {
                    std::string token = req.header("Authorization").substr(7);
@@ -930,13 +1381,36 @@ int main(int argc, char* argv[]) {
     // 并在接收任何 body 字节前完成认证、限流和配额/上限预检。
     std::string storage_dir = opts.storage_dir;  // opts 即将 move，提前留底
     td::Server server(std::move(opts));
-    server.set_spool_hook([storage_dir](const td::HttpRequest& req) -> td::SpoolDecision {
+    server.set_spool_hook([storage_dir, shared_file, check_share](const td::HttpRequest& req) -> td::SpoolDecision {
         bool is_file_upload =
             (req.method == td::HttpMethod::kPost && req.path == "/api/files");
         long long up_id = 0;
         int chunk_idx = 0;
         bool is_chunk = (req.method == td::HttpMethod::kPut &&
                          parse_chunk_path(req.path, up_id, chunk_idx));
+        if (req.path.compare(0, 3, "/s/") == 0 &&
+            (req.method == td::HttpMethod::kPut || req.method == td::HttpMethod::kPost)) {
+            auto slash = req.path.find('/', 3);
+            if (slash == std::string::npos) return {404, "分享不存在", ""};
+            auto share = share_repo.find_by_token(req.path.substr(3, slash - 3));
+            if (!share) return {404, "分享不存在或已取消", ""};
+            if (int err = check_share(req, *share)) return {err, "提取码错误或分享已过期", ""};
+            if (share->perm != "write") return {403, "此分享为只读", ""};
+            const auto target = req.path.substr(slash + 1);
+            long long credit = 0;
+            if (req.method == td::HttpMethod::kPut) {
+                auto file = shared_file(*share, target);
+                if (!file) return {404, "文件不存在", ""};
+                credit = file->size_bytes;
+            } else if (target != "files" || !share->folder_id) return {403, "此分享不允许新增文件", ""};
+            if (!api_limiter.allow(share->owner_id)) return {429, "操作太频繁，请稍后重试", ""};
+            if (req.header("Content-Length").empty()) return {400, "missing Content-Length", ""};
+            const long long declared = std::atoll(req.header("Content-Length").c_str());
+            if (declared < 0 || declared > 200LL * 1024 * 1024) return {413, "单文件上限 200 MB", ""};
+            auto user = user_repo.find_by_id(share->owner_id);
+            if (!user || file_repo.used_bytes(share->owner_id) - credit + declared > user->quota_bytes) return {413, "分享者配额不足", ""};
+            return {0, "", storage_dir + "/tmp/share_" + td::random_token()};
+        }
         if (!is_file_upload && !is_chunk) {
             return {};  // 不接管
         }
@@ -946,6 +1420,9 @@ int main(int argc, char* argv[]) {
         std::string cl = req.header("Content-Length");
         if (cl.empty()) return {400, "missing Content-Length", ""};
         long long declared = std::atoll(cl.c_str());
+        if (!is_chunk && (declared < 0 || declared > 200LL * 1024 * 1024)) {
+            return {413, "单文件上限 200 MB", ""};
+        }
         if (is_chunk) {
             // 分片上限 16MB；任务归属与序号越界在收 body 前就拒绝
             auto up = upload_repo.find_by_id(up_id);
@@ -971,7 +1448,21 @@ int main(int argc, char* argv[]) {
         std::fprintf(stderr, "服务器初始化失败\n");
         return 1;
     }
+    std::mutex gc_mu;
+    std::condition_variable gc_cv;
+    bool gc_stop = false;
+    std::thread garbage_collector([&] {
+        std::unique_lock<std::mutex> wait_lock(gc_mu);
+        do {
+            wait_lock.unlock();
+            for (const auto& batch : node_repo.expired_batches()) purge_batch(batch.first, batch.second);
+            wait_lock.lock();
+        } while (!gc_cv.wait_for(wait_lock, std::chrono::minutes(1), [&] { return gc_stop; }));
+    });
     server.run();
+    { std::lock_guard<std::mutex> lock(gc_mu); gc_stop = true; }
+    gc_cv.notify_one();
+    garbage_collector.join();
     td::DbPool::instance().shutdown();
     return 0;
 }

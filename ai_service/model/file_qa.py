@@ -2,9 +2,17 @@
 
 import re
 import unicodedata
+from array import array
+from collections import OrderedDict
+from hashlib import sha256
+from math import isfinite, sqrt
+from threading import Lock
 
 _BLOCK_CHARS = 600
 _MAX_PASSAGES = 3
+_VECTOR_CACHE_SIZE = 8
+_VECTOR_CACHE = OrderedDict()
+_VECTOR_CACHE_LOCK = Lock()
 _WORDS = re.compile(r"[a-z]+|\d+(?:\.\d+)?|[\u3400-\u9fff]+")
 _NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?(?![\d.])")
 _RANGE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:cm|kg|厘米|斤|公斤)?\s*[-‐‑–—~至到]\s*(\d+(?:\.\d+)?)")
@@ -45,10 +53,55 @@ def _blocks(text):
         yield lines[0][0], lines[-1][0], "\n".join(content for _, content in lines)
 
 
-def retrieve(text, question, previous_questions=()):
-    """Rank document blocks using lexical matches and numeric ranges."""
+def _vectors(values, expected):
+    if not isinstance(values, (list, tuple)) or len(values) != expected:
+        raise FileQuestionError("中转站返回的向量数量不正确，请检查 Embedding 接口。")
+    result = []
+    try:
+        for value in values:
+            if (not isinstance(value, (list, tuple, array)) or not value
+                    or any(type(number) not in (int, float) or not isfinite(number) for number in value)):
+                raise ValueError("invalid vector")
+            result.append(array("f", value))
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise FileQuestionError("中转站返回了无效向量，请检查 Embedding 模型配置。") from exc
+    if result and any(len(vector) != len(result[0]) for vector in result):
+        raise FileQuestionError("中转站返回的向量维度不一致，请检查 Embedding 模型配置。")
+    return result
+
+
+def _semantic_vectors(blocks, query, embed, cache_key):
+    document_vectors = None
+    if cache_key is not None:
+        with _VECTOR_CACHE_LOCK:
+            document_vectors = _VECTOR_CACHE.get(cache_key)
+            if document_vectors is not None:
+                _VECTOR_CACHE.move_to_end(cache_key)
+    if document_vectors is None:
+        values = _vectors(embed([query, *(block[2] for block in blocks)]), len(blocks) + 1)
+        query_vector, document_vectors = values[0], tuple(values[1:])
+        if cache_key is not None:
+            with _VECTOR_CACHE_LOCK:
+                _VECTOR_CACHE[cache_key] = document_vectors
+                _VECTOR_CACHE.move_to_end(cache_key)
+                while len(_VECTOR_CACHE) > _VECTOR_CACHE_SIZE:
+                    _VECTOR_CACHE.popitem(last=False)
+    else:
+        query_vector = _vectors(embed([query]), 1)[0]
+    return query_vector, document_vectors
+
+
+def _cosine(left, right, left_norm, right_norm):
+    if not left_norm or not right_norm:
+        return 0.0
+    return max(0.0, sum(a * b for a, b in zip(left, right)) / (left_norm * right_norm))
+
+
+def retrieve(text, question, previous_questions=(), *, embed=None, cache_key=None):
+    """Rank blocks semantically when embeddings are configured, otherwise lexically."""
     if not any(char.isalnum() for char in text):
         raise FileQuestionError("该文件没有可提取的文字。扫描版 PDF 请先转成带文字的 PDF。")
+    previous_questions = tuple(previous_questions)
     query = _normalize(question)
     earlier = _normalize(" ".join(previous_questions))
     latest = _terms(query)
@@ -70,10 +123,26 @@ def retrieve(text, question, previous_questions=()):
                 + count_matches(numbers, 6, 4) + count_matches(prior_numbers, 2, 1))
 
     blocks = list(_blocks(text))
-    ranked = sorted(((score(block), index) for index, block in enumerate(blocks)),
-                    key=lambda item: -item[0])
-    hits = [index for relevance, index in ranked if relevance > 0][:_MAX_PASSAGES]
-    selected = hits or list(range(min(len(blocks), _MAX_PASSAGES)))
+    lexical_scores = [score(block) for block in blocks]
+    if embed is None:
+        ranked = sorted(((relevance, index) for index, relevance in enumerate(lexical_scores)),
+                        key=lambda item: -item[0])
+        hits = [index for relevance, index in ranked if relevance > 0][:_MAX_PASSAGES]
+        selected = hits or list(range(min(len(blocks), _MAX_PASSAGES)))
+    else:
+        semantic_query = "\n".join((*previous_questions, question))
+        if cache_key is not None:
+            cache_key = (cache_key, sha256(text.encode()).digest())
+        query_vector, document_vectors = _semantic_vectors(blocks, semantic_query, embed, cache_key)
+        query_norm = sqrt(sum(value * value for value in query_vector))
+        norms = [sqrt(sum(value * value for value in vector)) for vector in document_vectors]
+        largest_lexical = max(lexical_scores, default=0)
+        combined = [
+            _cosine(query_vector, vector, query_norm, norms[index])
+            + (lexical_scores[index] / largest_lexical if largest_lexical else 0.0)
+            for index, vector in enumerate(document_vectors)
+        ]
+        selected = sorted(range(len(blocks)), key=lambda index: -combined[index])[:_MAX_PASSAGES]
     return [
         {"id": number, "line_start": start, "line_end": end, "text": content}
         for number, (start, end, content) in enumerate((blocks[index] for index in sorted(selected)), 1)

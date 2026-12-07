@@ -18,6 +18,8 @@ const char* mime_type_of(const std::string& path) {
     if (ext == "png") return "image/png";
     if (ext == "jpg" || ext == "jpeg") return "image/jpeg";
     if (ext == "gif") return "image/gif";
+    if (ext == "webp") return "image/webp";
+    if (ext == "bmp") return "image/bmp";
     if (ext == "svg") return "image/svg+xml";
     if (ext == "ico") return "image/x-icon";
     if (ext == "mp4") return "video/mp4";

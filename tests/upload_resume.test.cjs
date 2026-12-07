@@ -14,6 +14,11 @@ function openPage(storage, handle, id = 7) {
   const msg = {};
   const context = {
     crypto: webcrypto,
+    fileInput: input,
+    currentUserId: id,
+    show: text => { msg.textContent = text; },
+    clearSession: () => {},
+    clearTimeout: () => {},
     document: { getElementById: key => key === "fileInput" ? input : msg },
     localStorage: {
       getItem: key => storage.get(key) ?? null,
@@ -26,9 +31,11 @@ function openPage(storage, handle, id = 7) {
     },
     setTimeout: callback => callback(),
   };
-  runInNewContext(source, context);
-  runInNewContext(`currentUserId = ${id}; refreshFiles = () => {};`, context);
-  return { input, msg, upload: context.upload };
+  const tested = source.slice(source.indexOf("async function api("), source.indexOf("async function login("))
+    + source.slice(source.indexOf("async function uploadOne("), source.indexOf("async function download("));
+  context.TOKEN_KEY = "tinydrive_token";
+  runInNewContext(tested, context);
+  return { input, msg, upload: (parent = 0) => context.uploadOne(input.files[0], parent) };
 }
 
 test("reopening the page resumes the existing upload and sends only missing chunks", async () => {
@@ -42,7 +49,7 @@ test("reopening the page resumes the existing upload and sends only missing chun
     if (url === "/api/uploads") return [201, { id: ++creates }];
     if (url === "/api/uploads/1") {
       return [progressStatus, {
-        filename: file.name, total_size: file.size, total_chunks: 3, chunks: [0],
+        filename: file.name, total_size: file.size, total_chunks: 3, parent_id: 0, chunks: [0],
       }];
     }
     if (url === "/api/uploads/1/chunks/1" && rejectChunks) throw new Error("offline");
@@ -67,9 +74,8 @@ test("reopening the page resumes the existing upload and sends only missing chun
 
   rejectChunks = false;
   progressStatus = 200;
-  await reopened.upload();
+  assert.equal(await reopened.upload(), true);
   assert.match(reopened.msg.textContent, /已上传/);
-  assert.equal(reopened.input.value, "");
   assert.equal(creates, 1);
   assert.deepEqual(uploads, [["0", chunkSize], ["1", chunkSize], ["2", 1]]);
   assert.equal(storage.size, 0);
@@ -114,4 +120,22 @@ test("a missing server-side task is replaced after the browser reloads", async (
   await openPage(storage, handle).upload();
   assert.equal(lookedUp, true);
   assert.deepEqual([...storage.values()], ["2"]);
+});
+
+ test("the destination is part of the resume identity", async () => {
+  const storage = new Map();
+  let creates = 0;
+  const page = openPage(storage, url => {
+    if (url === "/api/files/check") return [200, {instant:false}];
+    if (url === "/api/uploads") return [201, {id:++creates}];
+    return [400, {error:"上传中断"}];
+  });
+  await page.upload();
+  assert.equal(storage.size, 1);
+  const before = [...storage.keys()][0];
+  assert.match(before, /\[7,0,/);
+  await page.upload(19);
+  assert.equal(creates, 2);
+  assert.equal(storage.size, 2);
+  assert.match([...storage.keys()][1], /\[7,19,/);
 });

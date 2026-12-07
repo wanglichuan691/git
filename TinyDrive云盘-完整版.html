@@ -1,0 +1,2230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyDrive 云存储 · 完整版</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+/* ===== 基础 ===== */
+*{box-sizing:border-box}
+:root{
+  --blue:#2f6bff;--blue-600:#1e52d8;--blue-50:#eef3ff;--blue-100:#dde8ff;
+  --ink:#151c2c;--sub:#64748b;--muted:#93a1b5;
+  --line:#e7ecf5;--bg:#f2f5fa;--card:#fff;--danger:#d8453f;
+  --r:14px;--shadow:0 8px 26px rgba(23,43,77,.06);
+}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;
+  font:400 14px/1.65 "Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--blue-100);outline-offset:2px}
+svg{display:block}
+.wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+[hidden]{display:none!important}
+
+/* ===== 顶栏 ===== */
+.topbar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar-in{display:flex;align-items:center;justify-content:space-between;height:62px;max-width:1320px;margin:0 auto;padding:0 22px}
+.brand{display:flex;align-items:center;gap:9px}
+.mark{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#fff;background:linear-gradient(140deg,#4f8bff,#1f4fe0);box-shadow:0 6px 14px rgba(47,107,255,.28)}
+.brand-name{font-size:19px;font-weight:700;letter-spacing:-.2px;color:var(--blue)}
+.brand-sub{font-size:14px;font-weight:500;color:var(--sub);letter-spacing:.4px}
+.user{display:flex;align-items:center;gap:14px}
+.greet{font-size:13.5px;color:var(--sub)}
+.greet b{color:var(--ink);font-weight:600}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 18px;border-radius:10px;font-size:13.5px;font-weight:500;transition:.18s;white-space:nowrap}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 6px 16px rgba(47,107,255,.24)}
+.btn-primary:hover{background:var(--blue-600)}
+.btn-primary:disabled{opacity:.6;cursor:not-allowed;box-shadow:none}
+.btn-ghost{background:#fff;border:1px solid var(--line);color:var(--ink)}
+.btn-ghost:hover{border-color:#cfd9ea;background:#fafcff}
+.btn-soft{background:var(--blue-50);color:var(--blue-600)}
+.btn-soft:hover{background:var(--blue-100)}
+.btn.sm{height:32px;padding:0 12px;font-size:12.5px;border-radius:8px}
+.btn.block{width:100%}
+.icon-btn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--sub);background:#fff;border:1px solid var(--line);transition:.18s}
+.icon-btn:hover{color:var(--blue-600);border-color:#cfd9ea}
+
+/* ===== 视图 ===== */
+.view{display:none}
+.view.is-active{display:block}
+
+/* ===== 网盘骨架 ===== */
+.drive-shell{display:flex;gap:16px;max-width:1320px;margin:0 auto;padding:16px 22px 96px;align-items:flex-start}
+.nav{
+  width:238px;flex:0 0 238px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);
+  box-shadow:var(--shadow);padding:12px;position:sticky;top:78px;max-height:calc(100vh - 100px);display:flex;flex-direction:column;gap:10px
+}
+.nav-head{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.5px;padding:2px 6px}
+.tree{overflow-y:auto;flex:1;min-height:60px;display:flex;flex-direction:column;gap:1px}
+.tree-row{display:flex;align-items:center;gap:7px;padding:7px 8px;border-radius:8px;text-align:left;width:100%;transition:.14s}
+.tree-row:hover{background:#f7f9fe}
+.tree-row.on{background:var(--blue-50)}
+.tree-row.on .tn{color:var(--blue-600);font-weight:500}
+.ti{width:14px;color:#b6c2d3;font-size:11px;flex:0 0 auto;text-align:center}
+.tn{flex:1;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc{font-size:11px;color:var(--muted)}
+.nav-links{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:2px}
+.nav-link{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:9px;font-size:13px;color:var(--ink);transition:.14s}
+.nav-link:hover{background:#f7f9fe}
+.nav-link.on{background:var(--blue-50);color:var(--blue-600)}
+.nav-link .num{margin-left:auto;font-size:11px;color:var(--muted);background:#f1f4f9;border-radius:20px;padding:1px 7px}
+.nav-link.on .num{background:#fff;color:var(--blue-600)}
+.quota{padding:10px 6px 2px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.quota-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+.bar{height:6px;border-radius:3px;background:#eef2f8;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#5b90ff,#2f6bff);transition:width .3s}
+
+.drive-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
+.crumb-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--sub);min-height:24px}
+.crumb{color:var(--sub);padding:2px 4px;border-radius:6px;transition:.14s}
+.crumb:hover{color:var(--blue-600);background:var(--blue-50)}
+.crumb.cur{color:var(--ink);font-weight:600}
+.sep{color:#c2ccdb}
+
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.search{position:relative;flex:1 1 220px;min-width:160px}
+.search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:#a9b6c8}
+.search input{width:100%;height:36px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 12px 0 33px;font:400 13px inherit;color:var(--ink);transition:.16s}
+.search input:focus{outline:none;border-color:#bcd0ff;box-shadow:0 0 0 3px var(--blue-50)}
+.search input::placeholder{color:var(--muted)}
+.clear-q{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:20px;height:20px;border-radius:50%;background:#eef1f6;color:var(--sub);font-size:11px;display:grid;place-items:center}
+.tb-right{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:wrap}
+.mini-select{flex:0 0 auto;width:auto;height:32px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--sub);font:400 12.5px inherit;padding:0 26px 0 10px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8fa0b8 50%),linear-gradient(135deg,#8fa0b8 50%,transparent 50%);background-position:calc(100% - 13px) 13px,calc(100% - 8px) 13px;background-size:5px 5px;background-repeat:no-repeat}
+.seg{display:inline-flex;background:#f1f4f9;border-radius:8px;padding:2px;gap:2px;flex:0 0 auto}
+.seg button{height:28px;padding:0 10px;border-radius:6px;font-size:12px;color:var(--sub);transition:.14s;white-space:nowrap;flex:0 0 auto}
+.seg button.on{background:#fff;color:var(--blue-600);box-shadow:0 1px 4px rgba(23,43,77,.1);font-weight:500}
+
+/* ===== 上传 ===== */
+.upload-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:14px;transition:.18s}
+.upload-card.drag{border-color:var(--blue);background:#f7faff;box-shadow:0 0 0 4px var(--blue-50)}
+.upload-left{display:flex;align-items:center;gap:12px;min-width:0}
+.file-ico{width:36px;height:36px;border-radius:10px;background:var(--blue-50);color:var(--blue);display:grid;place-items:center;flex:0 0 auto}
+.upload-text{display:flex;flex-direction:column;gap:1px;min-width:0}
+.upload-name{font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px}
+.upload-name.is-empty{color:var(--muted);font-weight:400}
+.upload-hint{font-size:11.5px;color:var(--muted)}
+.upload-right{display:flex;gap:8px;flex:0 0 auto}
+
+/* ===== 文件面板 ===== */
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;padding:13px 18px 10px}
+.panel-title{font-size:14.5px;font-weight:600}
+.panel-count{font-size:12.5px;color:var(--muted)}
+.table .tr{display:grid;grid-template-columns:1fr 96px 132px 236px;align-items:center;gap:12px;padding:10px 18px}
+.table .th{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#fafbfe;font-size:12.5px;color:var(--sub);font-weight:500}
+.tbody .tr{border-bottom:1px solid #f1f4fa}
+.tbody .tr:hover{background:#fbfcff}
+.tbody .tr:last-child{border-bottom:0}
+.file-cell{display:flex;align-items:center;gap:10px;min-width:0}
+.fic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto;font-size:10.5px;font-weight:700;letter-spacing:.3px}
+.fic.md{background:#eaf1ff;color:#2f6bff}
+.fic.pdf{background:#fdecec;color:#d8453f}
+.fic.doc{background:#eef0fd;color:#5562d8}
+.fic.img{background:#e9f8ef;color:#22a05a}
+.fic.code{background:#eef6ff;color:#1d7fd0}
+.fic.zip{background:#fff2e6;color:#e07a20}
+.fic.other{background:#eef1f6;color:#64748b}
+.fic.folder{background:#fff7e3;color:#d99a1c;font-size:14px}
+.card .fic.folder{font-size:16px}
+.fname{display:block;font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.fname:hover{color:var(--blue-600)}
+.fpath{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fsize{font-size:12.5px;color:var(--sub);font-variant-numeric:tabular-nums}
+.fmtime{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.acts{display:flex;gap:6px;justify-content:flex-end;align-items:center}
+.act{height:28px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:500;transition:.16s;white-space:nowrap}
+.act-ghost{background:#fff;border:1px solid var(--line);color:var(--sub)}
+.act-ghost:hover{border-color:#c9d6ea;color:var(--ink)}
+.act-blue{background:var(--blue-50);color:var(--blue-600)}
+.act-blue:hover{background:var(--blue-100)}
+.act-primary{background:var(--blue);color:#fff}
+.act-primary:hover{background:var(--blue-600)}
+.act-icon{width:28px;padding:0;background:#f4f6fa;color:#7b8798;font-size:14px;line-height:1}
+.act-icon:hover{background:#e9edf5;color:var(--ink)}
+.empty{padding:44px 20px;text-align:center;color:var(--muted);font-size:13px}
+.empty b{display:block;color:var(--ink);font-weight:500;margin-bottom:4px}
+
+/* 网格 */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px;padding:4px 16px 16px}
+.card{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;transition:.16s;text-align:left}
+.card:hover{border-color:#cfdcf3;box-shadow:0 8px 20px rgba(23,43,77,.08);transform:translateY(-2px)}
+.card .fic{width:38px;height:38px;border-radius:10px;font-size:11px}
+.card-name{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-meta{font-size:11px;color:var(--muted)}
+.card .more{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:#b0bccd;background:#f7f9fd}
+.card .more:hover{background:#eef2f9;color:var(--ink)}
+
+/* ===== 回收站 / 分享 ===== */
+.page{padding:22px 24px 90px}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.page-head h2{margin:0;font-size:20px;font-weight:600;letter-spacing:-.2px}
+.page-head p{margin:3px 0 0;font-size:12.5px;color:var(--sub)}
+.trash .tr{grid-template-columns:1fr 190px 130px 84px 200px}
+.share .tr{grid-template-columns:1fr 250px 90px 120px 70px 180px}
+.link-cell{display:flex;align-items:center;gap:6px;min-width:0}
+.link-txt{font-size:11.5px;color:var(--sub);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:11px;border-radius:20px;padding:1px 8px;background:#f1f4f9;color:var(--sub)}
+.tag.ok{background:#e9f8ef;color:#1f9a56}
+.tag.off{background:#fdecec;color:#c4433d}
+.code-tag{font-size:11px;color:var(--blue-600);background:var(--blue-50);border-radius:5px;padding:1px 6px;font-family:ui-monospace,Menlo,monospace}
+.days{font-size:12.5px;color:var(--sub);font-variant-numeric:tabular-nums}
+.days.warn{color:#d98324;font-weight:500}
+
+/* ===== 悬浮机器人 ===== */
+.fab{position:fixed;right:26px;bottom:26px;z-index:30;display:flex;align-items:center;gap:9px;height:54px;padding:0 20px 0 15px;border-radius:27px;background:linear-gradient(135deg,#4b86ff,#2352e5);color:#fff;box-shadow:0 14px 30px rgba(35,82,229,.34);transition:.2s}
+.fab:hover{transform:translateY(-3px);box-shadow:0 18px 36px rgba(35,82,229,.4)}
+.fab-ico{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center}
+.fab-ico svg{width:22px;height:22px}
+.fab-label{font-size:13.5px;font-weight:500;letter-spacing:.4px}
+.fab::before{content:"";position:absolute;inset:0;border-radius:27px;border:1px solid rgba(255,255,255,.35);animation:halo 2.6s ease-out infinite}
+@keyframes halo{0%{opacity:.6;transform:scale(1)}70%,100%{opacity:0;transform:scale(1.18)}}
+
+/* ===== 聊天 ===== */
+.chat-shell{display:flex;gap:16px;max-width:1320px;margin:0 auto;padding:16px 22px 20px;height:calc(100vh - 62px);height:calc(100dvh - 62px)}
+.side{width:272px;flex:0 0 272px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:14px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.side-head{display:flex;align-items:center;justify-content:space-between}
+.side-head span:first-child{font-size:14px;font-weight:600}
+.badge{font-size:11.5px;color:var(--blue-600);background:var(--blue-50);border-radius:20px;padding:2px 9px;font-weight:500}
+.side-tools{display:flex;gap:8px}
+.side-tools .btn{flex:1}
+.side-meta{font-size:11.5px;color:var(--muted)}
+.sess-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin:2px -4px 0;padding:0 4px}
+.sess{display:flex;flex-direction:column;gap:2px;text-align:left;padding:9px 11px;border-radius:10px;border:1px solid transparent;transition:.16s}
+.sess:hover{background:#f7f9fe}
+.sess.on{background:var(--blue-50);border-color:#d8e4ff}
+.sess-t{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sess.on .sess-t{color:var(--blue-600)}
+.sess-m{font-size:11px;color:var(--muted)}
+.side-foot{border-top:1px solid var(--line);padding-top:10px}
+.cfg-row{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border-radius:10px;text-align:left;transition:.16s}
+.cfg-row:hover{background:#f7f9fe}
+.cfg-ico{width:28px;height:28px;border-radius:8px;background:var(--blue-50);color:var(--blue-600);display:grid;place-items:center;flex:0 0 auto}
+.cfg-main{display:flex;flex-direction:column;min-width:0;flex:1}
+.cfg-label{font-size:12.5px;font-weight:500}
+.cfg-val{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{color:#b6c2d3;font-size:16px;line-height:1}
+.chat{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line);background:#fff}
+.chat-title{display:flex;align-items:center;gap:10px;min-width:0}
+#chatTitle{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:11.5px;color:var(--blue-600);background:var(--blue-50);border:1px solid #dfe9ff;border-radius:20px;padding:2px 9px;white-space:nowrap}
+.chat-head-r{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.attach-chip{display:inline-flex;align-items:center;gap:6px;max-width:230px;font-size:11.5px;color:var(--blue-600);background:var(--blue-50);border-radius:8px;padding:4px 8px}
+.attach-chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msgs{flex:1;overflow-y:auto;padding:20px 18px 8px;background:linear-gradient(#ffffff,#fcfdff);display:flex;flex-direction:column;gap:13px}
+.msg{display:flex;gap:9px;max-width:78%}
+.msg.user{align-self:flex-end;flex-direction:row-reverse}
+.avatar{width:30px;height:30px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;background:linear-gradient(140deg,#4b86ff,#2352e5);color:#fff;box-shadow:0 4px 10px rgba(47,107,255,.22)}
+.avatar.me{background:#eef1f6;color:#7b8798;box-shadow:none;font-size:12px;font-weight:600}
+.bubble{background:#f4f7fd;border:1px solid #e8eefb;border-radius:12px;padding:11px 14px;font-size:13.5px;line-height:1.75;white-space:pre-wrap;word-break:break-word}
+.msg.user .bubble{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 6px 16px rgba(47,107,255,.2)}
+.src{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.src-i{font-size:11.5px;color:var(--sub);background:#fff;border:1px solid var(--line);border-radius:6px;padding:2px 7px}
+.typing{display:flex;gap:5px;padding:3px 0}
+.typing i{width:6px;height:6px;border-radius:50%;background:#b9c6da;animation:blink 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s}
+.typing i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.35}40%{opacity:1}}
+.chips{display:flex;gap:8px;padding:8px 18px;flex-wrap:wrap;border-top:1px solid #f2f5fb}
+.chip{font-size:12px;color:var(--blue-600);background:var(--blue-50);border-radius:20px;padding:5px 12px;transition:.16s}
+.chip:hover{background:var(--blue-100)}
+.composer{padding:10px 18px 14px;border-top:1px solid var(--line);background:#fff}
+.attach-line{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--sub)}
+.attach-line b{font-weight:500;color:var(--blue-600)}
+.attach-x{width:20px;height:20px;border-radius:50%;background:#eef1f6;color:var(--sub);display:grid;place-items:center;font-size:11px}
+.input-row{display:flex;gap:10px;align-items:flex-end}
+#input{flex:1;min-height:42px;max-height:120px;resize:none;border:1px solid var(--line);border-radius:11px;padding:10px 13px;font:400 13.5px/1.6 inherit;color:var(--ink);background:#fbfcfe;transition:.16s}
+#input::placeholder{color:var(--muted)}
+#input:focus{border-color:#bcd0ff;background:#fff;box-shadow:0 0 0 3px var(--blue-50);outline:none}
+.composer-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:9px}
+.switch{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--sub);cursor:pointer;user-select:none}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.track{width:32px;height:18px;border-radius:9px;background:#dbe3ef;position:relative;transition:.18s;flex:0 0 auto}
+.track::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.18s;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.switch input:checked+.track{background:var(--blue)}
+.switch input:checked+.track::after{transform:translateX(14px)}
+.demo-note{font-size:11px;color:var(--muted)}
+
+/* ===== 抽屉 / 预览 ===== */
+.scrim{position:fixed;inset:0;background:rgba(16,26,44,.34);opacity:0;pointer-events:none;transition:.24s;z-index:40}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:352px;max-width:88vw;background:#fff;z-index:41;transform:translateX(100%);transition:transform .28s cubic-bezier(.3,.9,.3,1);box-shadow:-18px 0 40px rgba(16,26,44,.12);display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid var(--line)}
+.drawer-head span{font-size:14.5px;font-weight:600}
+.drawer-body{padding:16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+.field{display:flex;flex-direction:column;gap:7px}
+.field-label{font-size:12.5px;font-weight:600;color:var(--ink)}
+.field-hint{font-size:11.5px;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center}
+select,input.input{height:38px;border:1px solid var(--line);border-radius:10px;padding:0 10px;font:400 13px inherit;color:var(--ink);background:#fbfcfe;width:100%}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8fa0b8 50%),linear-gradient(135deg,#8fa0b8 50%,transparent 50%);background-position:calc(100% - 16px) 16px,calc(100% - 11px) 16px;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+.danger-zone{border-top:1px solid var(--line);padding-top:14px}
+.mini-btn{height:34px;border-radius:9px;font-size:12.5px;padding:0 12px;background:#f2f4f8;color:#7b8798;transition:.16s}
+.mini-btn:hover{background:#fdecec;color:var(--danger)}
+
+/* 预览抽屉 */
+.preview{position:fixed;top:0;right:0;bottom:0;width:580px;max-width:94vw;background:#fff;z-index:51;transform:translateX(100%);transition:transform .3s cubic-bezier(.3,.9,.3,1);box-shadow:-20px 0 46px rgba(16,26,44,.16);display:flex;flex-direction:column}
+.preview.on{transform:none}
+.pv-head{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.pv-title{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.pv-name{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-sub{font-size:11.5px;color:var(--muted);padding:8px 16px;border-bottom:1px solid #f2f5fb}
+.pv-body{flex:1;overflow:auto;background:#fbfcfe;padding:16px}
+.pv-foot{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line);background:#fff;flex-wrap:wrap}
+.pv-foot .btn{flex:1;min-width:96px}
+.pv-demo{font-size:11.5px;color:var(--muted);text-align:center;padding:6px 16px 12px;background:#fbfcfe}
+.pv-unsupported{background:#fff;border:1px solid var(--line);border-radius:12px;padding:26px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.pv-unsupported .fic{width:52px;height:52px;border-radius:14px;font-size:13px}
+.pv-unsupported b{font-size:14px}
+.pv-unsupported p{margin:0;font-size:12.5px;color:var(--sub)}
+
+/* 图片 / PDF / 代码 / Markdown 预览 */
+.img-demo{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.img-demo svg{width:100%;height:auto;display:block}
+.pdf-page{background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(23,43,77,.07);padding:26px 28px;margin-bottom:14px;font-size:12.5px;color:#3c4757}
+.pdf-page h3{margin:0 0 4px;font-size:15px;color:#1b2333}
+.pdf-page .pdf-sub{font-size:11px;color:#93a1b5;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #eef2f8}
+.pdf-page h4{font-size:12.5px;margin:14px 0 4px;color:#1b2333}
+.pdf-page p{margin:0 0 7px;line-height:1.9}
+.pdf-page .bar-line{height:8px;border-radius:4px;background:#f1f4f9;margin:7px 0}
+.pdf-page .pg-no{margin-top:16px;text-align:center;font-size:10.5px;color:#b6c2d3}
+.code-wrap{background:#0f1729;border-radius:12px;overflow:auto;padding:12px 0;font:400 12.5px/1.75 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.ln{display:flex;gap:14px;padding:0 16px}
+.ln:hover{background:rgba(255,255,255,.04)}
+.ln i{color:#4b5b77;font-style:normal;width:22px;text-align:right;flex:0 0 auto;user-select:none}
+.ln code{color:#d7e1f5;white-space:pre}
+.ln .kw{color:#8ab4ff}
+.ln .st{color:#8fdca0}
+.ln .cm{color:#5f7591;font-style:italic}
+.md{background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px 26px;line-height:1.85;font-size:13.5px}
+.md h1{font-size:20px;margin:0 0 12px;letter-spacing:-.3px}
+.md h2{font-size:16px;margin:22px 0 8px;padding-bottom:6px;border-bottom:1px solid #f0f3f9}
+.md h3{font-size:14px;margin:16px 0 6px}
+.md p{margin:0 0 9px}
+.md ul,.md ol{margin:0 0 10px;padding-left:20px}
+.md li{margin:3px 0}
+.md blockquote{margin:10px 0;padding:8px 12px;background:var(--blue-50);border-left:3px solid #a9c4ff;border-radius:0 8px 8px 0;color:#42506a;font-size:12.5px}
+.md pre{background:#0f1729;color:#d7e1f5;border-radius:9px;padding:12px 14px;overflow:auto;font-size:12px;line-height:1.7}
+.md code.ic{background:#f1f4f9;border-radius:4px;padding:1px 5px;font-size:12px;font-family:ui-monospace,Menlo,monospace}
+.md hr{border:0;border-top:1px dashed #e2e9f4;margin:16px 0}
+.md strong{font-weight:600}
+.md .md-table{width:100%;border-collapse:collapse;margin:10px 0;font-size:12.5px}
+.md .md-table th,.md .md-table td{border:1px solid #e7ecf5;padding:6px 9px;text-align:left}
+.md .md-table th{background:#f7f9fd;font-weight:600}
+
+/* ===== 模态框 ===== */
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%) scale(.97);width:460px;max-width:92vw;background:#fff;border-radius:16px;z-index:61;box-shadow:0 26px 60px rgba(16,26,44,.22);opacity:0;pointer-events:none;transition:.22s;display:flex;flex-direction:column;max-height:86vh}
+.modal.on{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 12px}
+.modal-head span{font-size:15px;font-weight:600}
+.modal-body{padding:4px 18px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.modal-foot{display:flex;gap:10px;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--line)}
+.modal-foot .btn{min-width:88px}
+.share-file{display:flex;align-items:center;gap:9px;background:#f7f9fd;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px}
+.check{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--sub);cursor:pointer}
+.seg.wide{display:flex;width:100%}
+.seg.wide button{flex:1;height:32px}
+.ok-ico{width:44px;height:44px;border-radius:50%;background:#e9f8ef;color:#1f9a56;display:grid;place-items:center;margin:6px auto 0;font-size:20px;font-weight:700}
+.ok-tip{text-align:center;font-size:13px;color:var(--sub);margin:0}
+.copy-box{display:flex;gap:8px;background:#f7f9fd;border:1px solid var(--line);border-radius:10px;padding:6px}
+.copy-box input{flex:1;height:32px;border:0;background:transparent;font:400 12px ui-monospace,Menlo,monospace;color:var(--sub);padding:0 6px}
+.ok-meta{text-align:center;font-size:11.5px;color:var(--muted)}
+.warn-text{font-size:12.5px;color:var(--sub);line-height:1.8;margin:0}
+
+/* 右键菜单 */
+.ctx{position:fixed;z-index:70;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 34px rgba(16,26,44,.16);padding:5px;display:none;min-width:132px}
+.ctx.on{display:block}
+.ctx button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border-radius:7px;font-size:12.5px;text-align:left;color:var(--ink)}
+.ctx button:hover{background:#f5f8fd}
+.ctx button.danger{color:var(--danger)}
+.ctx button.danger:hover{background:#fdecec}
+.ctx .hr{height:1px;background:var(--line);margin:4px 2px}
+
+.toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,10px);background:#1b2434;color:#fff;font-size:12.5px;padding:9px 16px;border-radius:10px;box-shadow:0 10px 24px rgba(16,26,44,.24);opacity:0;pointer-events:none;transition:.24s;z-index:80}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:1000px){
+  .drive-shell{padding:12px 12px 84px}
+  .nav{display:none}
+  .table .tr{grid-template-columns:1fr 88px;row-gap:6px}
+  .table .tr .acts{grid-column:1/-1;justify-content:flex-start}
+  .table .th .acts,.table .th .fmtime{display:none}
+  .trash .tr,.share .tr{grid-template-columns:1fr 100px}
+  .trash .tr .tags,.share .tr .tags{display:none}
+  .chat-shell{flex-direction:column;height:calc(100vh - 62px);height:calc(100dvh - 62px);min-height:520px;padding:12px}
+  .side{width:100%;flex:0 0 auto;max-height:none}
+  .sess-list{flex:0 0 auto;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding-bottom:4px;min-height:44px}
+  .sess{min-width:150px;flex:0 0 auto}
+  .chat{flex:1;min-height:0;height:auto}
+  .upload-card{flex-direction:column;align-items:stretch}
+  .upload-right{justify-content:flex-end;flex-wrap:wrap}
+  .msg{max-width:92%}
+  .fab{padding:0 16px 0 12px;height:50px}
+  .page{padding:16px 12px 84px}
+}
+@media (max-width:760px){
+  .topbar-in{height:58px;padding:0 14px}
+  .brand-name{font-size:17px}
+  .brand-sub{display:none}
+  .greet{display:none}
+  .btn{height:34px;padding:0 14px}
+  .btn.sm{height:30px;padding:0 10px}
+  .drive-shell{padding:10px 10px 88px;gap:10px}
+  .crumb-row{font-size:12.5px}
+  .toolbar{gap:8px}
+  .search{flex:1 1 100%}
+  .tb-right{width:100%;justify-content:space-between;gap:6px}
+  .mini-select{flex:1 1 0;width:auto;min-width:0}
+  #sortDirBtn,#viewSeg{display:none}
+  #newFolderBtn{padding:0 10px}
+  .table .tr{padding:10px 14px;grid-template-columns:1fr 74px}
+  .table .tr .fmtime{display:none}
+  .table .tr .acts{gap:5px}
+  .table .tr .act{height:27px;padding:0 9px;font-size:11.5px}
+  .panel-head{padding:12px 14px 9px}
+  .grid{padding:2px 12px 12px;gap:8px;grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+  .pv-foot .btn{min-width:0}
+  .modal{width:calc(100vw - 24px)}
+  .modal-body{padding:2px 14px 14px}
+  .drawer{width:100vw;max-width:100vw}
+  .chat-shell{padding:10px;gap:10px}
+  .side{padding:10px;gap:8px}
+  .side-head{display:none}
+  .side-meta{display:none}
+  .sess{min-width:118px;padding:6px 9px}
+  .sess-m{display:none}
+  #compressBtn{display:none}
+  .side-foot{padding-top:8px}
+  .chat-head{padding:10px 12px}
+  .msgs{padding:14px 12px 6px;gap:12px}
+  .chips{padding:7px 12px}
+  .composer{padding:8px 12px 12px}
+  .composer-foot .demo-note{display:none}
+  .page-head h2{font-size:18px}
+  .trash .tr,.share .tr{grid-template-columns:1fr;}
+  .trash .tr .fmtime,.trash .tr .days,.share .tr .fsize,.share .tr .tags{display:none}
+}
+
+/* ===== 全屏侧边栏布局（覆盖前面的卡片式布局） ===== */
+html,body{height:100%;overflow:hidden}
+.topbar{position:relative;background:#fff;backdrop-filter:none}
+.topbar-in{height:60px;max-width:none;padding:0 20px}
+.view{height:calc(100dvh - 60px)}
+.drive-shell{height:100%;max-width:none;margin:0;padding:0;gap:0;align-items:stretch}
+.nav{
+  width:252px;flex:0 0 252px;height:100%;position:static;max-height:none;
+  border:0;border-right:1px solid var(--line);border-radius:0;box-shadow:none;padding:16px 12px;
+}
+.tree{min-height:0}
+.drive-main{flex:1;min-width:0;padding:14px 22px;gap:12px;overflow:hidden}
+.crumb-row{flex:0 0 auto;min-height:22px}
+.toolbar{flex:0 0 auto}
+.upload-card{flex:0 0 auto;padding:10px 14px}
+.panel{flex:1;min-height:0;margin:0;display:flex;flex-direction:column;overflow:hidden}
+.panel-head{flex:0 0 auto}
+#listWrap{flex:1;min-height:0;overflow:auto}
+#gridWrap{flex:1;min-height:0;overflow:auto;align-content:start}
+.table .th{position:sticky;top:0;z-index:2;background:#fafbfe}
+.panel .empty{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.page{height:100%;max-width:1500px;margin:0 auto;overflow:auto;padding:24px 30px 40px}
+.page > .panel{flex:0 0 auto;display:block;overflow:visible}
+.chat-shell{height:100%;max-width:none;margin:0;padding:14px 18px}
+.preview{width:min(1040px,80vw)}
+.pv-body{padding:20px 26px}
+.pv-body > *{max-width:880px;margin-left:auto;margin-right:auto}
+.nav{gap:9px}
+.tree{flex:0 1 auto}
+.nav-links{margin-top:2px}
+.ai-entry{margin-top:auto;display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border-radius:11px;text-align:left;
+  background:linear-gradient(135deg,#f0f5ff,#e4edff);border:1px solid #d9e5ff;transition:.18s}
+.ai-entry:hover{box-shadow:0 8px 18px rgba(47,107,255,.16);transform:translateY(-1px)}
+.ai-orb{width:30px;height:30px;border-radius:9px;flex:0 0 auto;color:#fff;display:grid;place-items:center;
+  background:linear-gradient(135deg,#4b86ff,#2352e5);box-shadow:0 4px 10px rgba(47,107,255,.26)}
+.ai-txt{display:flex;flex-direction:column;min-width:0;flex:1}
+.ai-t{font-size:12.5px;font-weight:600;color:#1e52d8}
+.ai-s{font-size:10.5px;color:#8298c0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-go{color:#a9bde0;font-size:14px;line-height:1}
+.fab{display:none}
+.page{max-width:1240px}
+.tree-row{cursor:pointer}
+.tr-caret{width:16px;height:16px;display:grid;place-items:center;font-size:10px;line-height:1;color:#a9b6c8;border-radius:4px;flex:0 0 auto;transition:.14s}
+.tr-caret:hover{background:#e9f0fd;color:var(--blue-600)}
+.tr-caret.is-leaf{color:#d3dce9;cursor:default}
+.tr-caret.is-leaf:hover{background:none}
+.ti{width:14px;display:grid;place-items:center;color:#b6c2d3;flex:0 0 auto}
+.tree-row.on .ti,.tree-row.on .tr-caret{color:var(--blue-600)}
+.tn{flex:1;text-align:left;padding:0;font:400 13px/1.5 inherit;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:none;border:0}
+.tn:hover{color:var(--blue-600)}
+.up-label{font-size:11.5px;color:var(--muted);flex:0 0 auto}
+.up-target{max-width:168px;height:30px;font-size:12px}
+.fic{line-height:1}
+.fic.folder{line-height:1}
+
+@media (max-width:1000px){ .fab{display:flex} }
+.pv-head,.pv-foot,.pv-demo{flex:0 0 auto}
+@media (max-width:1000px){
+  .nav{display:none}
+  .drive-main{padding:12px}
+  .chat-shell{padding:10px}
+  .chat{flex:1;min-height:0;height:auto}
+  .side{flex:0 0 auto}
+}
+@media (max-width:760px){
+  .topbar-in{height:54px}
+  .view{height:calc(100dvh - 54px)}
+  .drive-main{padding:10px 10px 0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .panel{flex:0 0 auto;max-height:none}
+  #listWrap,#gridWrap{overflow:visible}
+  .panel .empty{padding:28px}
+  .preview{width:100vw;max-width:100vw}
+  .pv-body{padding:14px}
+  .page{padding:14px 10px 30px}
+  .chat-shell{height:100%;padding:10px}
+}
+</style>
+</head>
+<body>
+
+<!-- ===== 全局顶栏 ===== -->
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <button class="icon-btn" id="globalBack" hidden aria-label="返回">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>
+      </button>
+      <span class="mark">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7.2 18.5h9.6a3.6 3.6 0 0 0 .6-7.16A5 5 0 0 0 8.05 9.6 3.9 3.9 0 0 0 7.2 18.5z"/>
+        </svg>
+      </span>
+      <span class="brand-name">TinyDrive</span>
+      <span class="brand-sub" id="brandSub">云存储</span>
+    </div>
+    <div class="user">
+      <span class="greet">你好，<b>wlc</b></span>
+      <button class="btn btn-ghost" id="logoutBtn">退出</button>
+    </div>
+  </div>
+</header>
+
+<!-- ===== 视图一：网盘 ===== -->
+<div class="view is-active" id="view-drive">
+  <div class="drive-shell">
+    <aside class="nav">
+      <div class="nav-head">目录</div>
+      <div class="tree" id="tree"></div>
+      <div class="nav-links">
+        <button class="nav-link" data-nav="trash">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5.4A1.4 1.4 0 0 1 10.4 4h3.2A1.4 1.4 0 0 1 15 5.4V7M6.5 7l.8 12a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9l.8-12"/></svg>
+          <span>回收站</span><span class="num" id="trashNum">0</span>
+        </button>
+        <button class="nav-link" data-nav="shares">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.2 10.8 15.8 7.2M8.2 13.2l7.6 3.6"/></svg>
+          <span>我的分享</span><span class="num" id="shareNum">0</span>
+        </button>
+      </div>
+      <button class="ai-entry" id="aiEntry">
+        <span class="ai-orb">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="8" width="16" height="11" rx="3.2"/><path d="M12 8V4.8"/><circle cx="12" cy="3.6" r="1.1"/>
+            <circle cx="9" cy="12.8" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12.8" r="1" fill="currentColor" stroke="none"/>
+            <path d="M9.6 15.9c.75.6 1.55.9 2.4.9s1.65-.3 2.4-.9"/>
+          </svg>
+        </span>
+        <span class="ai-txt"><span class="ai-t">AI 客服</span><span class="ai-s">问文件 · 问网盘</span></span>
+        <span class="ai-go">›</span>
+      </button>
+      <div class="quota">
+        <div class="quota-top"><span id="quotaUsed">—</span><span id="quotaTotal">1 GB</span></div>
+        <div class="bar"><i id="quotaBar" style="width:0"></i></div>
+      </div>
+    </aside>
+
+    <section class="drive-main">
+      <div class="crumb-row" id="crumbs"></div>
+
+      <div class="toolbar">
+        <div class="search">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.2"/><path d="m15.4 15.4 4.2 4.2"/></svg>
+          <input id="qInput" placeholder="搜索文件名（全盘）">
+          <button class="clear-q" id="clearQ" hidden aria-label="清空">×</button>
+        </div>
+        <div class="tb-right">
+          <select class="mini-select" id="typeSel">
+            <option value="all">全部类型</option>
+            <option value="doc">文档</option>
+            <option value="image">图片</option>
+            <option value="code">代码</option>
+            <option value="zip">压缩包</option>
+            <option value="other">其他</option>
+          </select>
+          <select class="mini-select" id="sortSel">
+            <option value="mtime">修改时间</option>
+            <option value="name">名称</option>
+            <option value="size">大小</option>
+          </select>
+          <button class="icon-btn" id="sortDirBtn" title="切换升降序">↓</button>
+          <div class="seg" id="viewSeg">
+            <button data-v="list" class="on">列表</button>
+            <button data-v="grid">网格</button>
+          </div>
+          <button class="btn btn-primary sm" id="newFolderBtn">+ 新建文件夹</button>
+        </div>
+      </div>
+
+      <div class="upload-card" id="dropZone">
+        <div class="upload-left">
+          <span class="file-ico">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 16V5.5"/><path d="m7.5 10 4.5-4.5 4.5 4.5"/><path d="M4.5 17v1.5A2.5 2.5 0 0 0 7 21h10a2.5 2.5 0 0 0 2.5-2.5V17"/>
+            </svg>
+          </span>
+          <div class="upload-text">
+            <span class="upload-name is-empty" id="pickName">未选择文件</span>
+            <span class="upload-hint">拖拽到此处或选择文件，右侧可指定目标文件夹 · 单文件上限 200 MB</span>
+          </div>
+        </div>
+        <div class="upload-right">
+          <span class="up-label">上传到</span>
+          <select class="mini-select up-target" id="uploadTarget" title="选择目标文件夹"></select>
+          <button class="btn btn-ghost sm" id="pickBtn">选择文件</button>
+          <button class="btn btn-primary sm" id="uploadBtn" disabled>上传</button>
+        </div>
+        <input type="file" id="filePicker" multiple hidden>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span class="panel-title" id="panelTitle">全部文件</span>
+          <span class="panel-count" id="fileCount"></span>
+        </div>
+        <div id="listWrap">
+          <div class="table">
+            <div class="tr th"><span>名称</span><span>大小</span><span class="fmtime">修改时间</span><span class="acts">操作</span></div>
+            <div class="tbody" id="fileRows"></div>
+          </div>
+        </div>
+        <div class="grid" id="gridWrap" hidden></div>
+        <div class="empty" id="fileEmpty" hidden><b>还没有文件</b>拖一个文件上来，或先建个文件夹</div>
+      </section>
+    </section>
+  </div>
+
+  <button class="fab" id="fabBtn" aria-label="打开 AI 客服">
+    <span class="fab-ico">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="8" width="16" height="11" rx="3.2"/><path d="M12 8V4.8"/><circle cx="12" cy="3.6" r="1.1"/>
+        <circle cx="9" cy="12.8" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12.8" r="1" fill="currentColor" stroke="none"/>
+        <path d="M9.6 15.9c.75.6 1.55.9 2.4.9s1.65-.3 2.4-.9"/><path d="M2 11.4v3.2M22 11.4v3.2"/>
+      </svg>
+    </span>
+    <span class="fab-label">AI 客服</span>
+  </button>
+</div>
+
+<!-- ===== 视图二：回收站 ===== -->
+<div class="view" id="view-trash">
+  <main class="wrap page">
+    <div class="page-head">
+      <div>
+        <h2>回收站</h2>
+        <p>删除的文件保留 30 天，到期自动清除；期间可随时恢复</p>
+      </div>
+      <button class="btn btn-ghost sm" id="emptyTrashBtn">清空回收站</button>
+    </div>
+    <section class="panel">
+      <div class="table trash">
+        <div class="tr th"><span>名称</span><span>原位置</span><span>删除时间</span><span>剩余</span><span class="acts">操作</span></div>
+        <div class="tbody" id="trashRows"></div>
+      </div>
+      <div class="empty" id="trashEmpty" hidden><b>回收站是空的</b>删掉的文件会先放这里，30 天内都能找回</div>
+    </section>
+  </main>
+</div>
+
+<!-- ===== 视图三：我的分享 ===== -->
+<div class="view" id="view-shares">
+  <main class="wrap page">
+    <div class="page-head">
+      <div>
+        <h2>我的分享</h2>
+        <p>分享链接可设置有效期、提取码与权限，随时取消</p>
+      </div>
+      <button class="btn btn-ghost sm" id="toSharesList">刷新列表</button>
+    </div>
+    <section class="panel">
+      <div class="table share">
+        <div class="tr th"><span>名称</span><span>链接 / 提取码</span><span>权限</span><span>有效期</span><span>访问</span><span class="acts">操作</span></div>
+        <div class="tbody" id="shareRows"></div>
+      </div>
+      <div class="empty" id="shareEmpty" hidden><b>还没有分享</b>在文件列表点「分享」，就能生成一条分享链接</div>
+    </section>
+  </main>
+</div>
+
+<!-- ===== 视图四：AI 客服 ===== -->
+<div class="view" id="view-chat">
+  <div class="chat-shell">
+    <aside class="side">
+      <div class="side-head"><span>会话</span><span class="badge" id="sessCount">0 / 5</span></div>
+      <div class="side-tools">
+        <button class="btn btn-soft sm" id="newSessBtn">+ 新建</button>
+        <button class="btn btn-ghost sm" id="delSessBtn">删除</button>
+      </div>
+      <div class="side-meta" id="sessMeta"></div>
+      <div class="sess-list" id="sessList"></div>
+      <button class="btn btn-soft block sm" id="compressBtn">压缩上下文</button>
+      <div class="side-foot">
+        <button class="cfg-row" id="openDrawerBtn">
+          <span class="cfg-ico">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7h8M17 7h3M4 12h4M12.5 12h7.5M4 17h8M17.5 17h2.5"/>
+              <circle cx="14.5" cy="7" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="14.5" cy="17" r="2.2"/>
+            </svg>
+          </span>
+          <span class="cfg-main">
+            <span class="cfg-label">模型与问答文件</span>
+            <span class="cfg-val" id="cfgVal">glm-5.3-flash · 未选文件</span>
+          </span>
+          <span class="chev">›</span>
+        </button>
+      </div>
+    </aside>
+
+    <section class="chat">
+      <div class="chat-head">
+        <div class="chat-title">
+          <span id="chatTitle">一加一等于几</span>
+          <span class="pill" id="modelPill">glm-5.3-flash</span>
+        </div>
+        <div class="chat-head-r">
+          <span class="attach-chip" id="attachChip" hidden>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12.5 14.5 7a2.5 2.5 0 0 1 3.5 3.5L11 17.5a4 4 0 0 1-5.5-5.5l7-7"/></svg>
+            <span id="attachName"></span>
+          </span>
+          <button class="icon-btn" id="openDrawerBtn2" aria-label="打开设置">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7h8M17 7h3M4 12h4M12.5 12h7.5M4 17h8M17.5 17h2.5"/>
+              <circle cx="14.5" cy="7" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="14.5" cy="17" r="2.2"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="msgs" id="msgs"></div>
+
+      <div class="chips">
+        <button class="chip" data-prompt="给刚选中的文件写一段摘要">文件摘要</button>
+        <button class="chip" data-prompt="提取这个文件的关键词">关键词</button>
+        <button class="chip" data-prompt="给这个文件做分类与标签">分类与标签</button>
+      </div>
+
+      <div class="composer">
+        <div class="attach-line" id="attachLine" hidden>
+          <span>已挂载问答文件：<b id="attachLineName"></b></span>
+          <button class="attach-x" id="clearAttach" aria-label="移除">×</button>
+        </div>
+        <div class="input-row">
+          <textarea id="input" rows="1" placeholder="输入要搜索的问题"></textarea>
+          <button class="btn btn-primary" id="sendBtn">发送</button>
+        </div>
+        <div class="composer-foot">
+          <label class="switch">
+            <input type="checkbox" id="webSwitch" checked>
+            <span class="track"></span>
+            <span>联网搜索</span>
+          </label>
+          <span class="demo-note">演示页面 · 回复为前端模拟</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <span>模型与问答设置</span>
+      <button class="icon-btn" id="drawerClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <label class="field">
+        <span class="field-label">大模型</span>
+        <div class="row">
+          <select id="modelSelect">
+            <option value="glm-5.3-flash">glm-5.3-flash</option>
+            <option value="glm-5.3-pro">glm-5.3-pro</option>
+            <option value="glm-5.0-turbo">glm-5.0-turbo</option>
+            <option value="doubao-seed-1.6">doubao-seed-1.6</option>
+            <option value="qwen3-max">qwen3-max</option>
+          </select>
+          <button class="btn btn-ghost sm" id="fetchModelsBtn">获取模型</button>
+        </div>
+        <span class="field-hint" id="modelHint">已获取 5 个模型</span>
+      </label>
+      <label class="field">
+        <span class="field-label">问答文件</span>
+        <select id="fileSelect"></select>
+        <span class="field-hint">选网盘里的文件，客服会结合文件内容作答</span>
+      </label>
+      <div class="field">
+        <span class="field-label">上下文占用</span>
+        <div class="bar"><i id="ctxBar" style="width:66%"></i></div>
+        <span class="field-hint" id="ctxHint">1.7 KiB / 256 KiB · 5 个会话</span>
+      </div>
+      <div class="danger-zone">
+        <button class="mini-btn" id="clearChatBtn">清空当前会话</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- ===== 预览抽屉（全局） ===== -->
+<div class="scrim" id="pvScrim"></div>
+<aside class="preview" id="preview" aria-hidden="true">
+  <div class="pv-head">
+    <div class="pv-title">
+      <span class="fic" id="pvIco">MD</span>
+      <span class="pv-name" id="pvName">文件名</span>
+    </div>
+    <button class="icon-btn" id="pvClose" aria-label="关闭">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="pv-sub" id="pvSub">—</div>
+  <div class="pv-body" id="pvBody"></div>
+  <div class="pv-demo" id="pvDemo">预览为前端渲染，接入真实文件时替换内容即可</div>
+  <div class="pv-foot">
+    <button class="btn btn-ghost" id="pvDownload">下载</button>
+    <button class="btn btn-primary" id="pvAsk">用 AI 解读</button>
+    <button class="btn btn-soft" id="pvShare">分享</button>
+    <button class="btn btn-ghost" id="pvRename" style="color:#7b8798">重命名</button>
+  </div>
+</aside>
+
+<!-- ===== 模态框（分享 / 新建 / 重命名 / 移动 / 删除确认） ===== -->
+<div class="scrim" id="modalScrim"></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="modal-head"><span id="modalTitle">标题</span>
+    <button class="icon-btn" id="modalX" aria-label="关闭">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body" id="modalBody"></div>
+  <div class="modal-foot">
+    <button class="btn btn-ghost" id="modalCancel">取消</button>
+    <button class="btn btn-primary" id="modalOk">确定</button>
+  </div>
+</div>
+
+<!-- ===== 右键/更多菜单 ===== -->
+<div class="ctx" id="ctxMenu"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   1. 数据层
+   ========================================================= */
+const K = 1024, M = K * 1024, G = M * 1024;
+const NOW = new Date();
+const at = (s) => new Date(s).getTime();
+
+/* 示例 Markdown 内容 */
+const MD_PROJECT = [
+  '# 项目 1：TinyDrive 客户端迁移',
+  '',
+  '> 版本 v1.2 · 更新于 2026-12-04 · 负责人 wlc',
+  '',
+  '## 一、背景',
+  '',
+  '旧版网盘客户端依赖独立的同步进程，安装包体积大、升级链路长。本次迁移把「文件列表 + 传输 + AI 客服」收敛到一个统一前端，**减少一次安装、一套鉴权**。',
+  '',
+  '## 二、范围',
+  '',
+  '- 文件管理：目录层级、上传下载、预览、回收站',
+  '- 分享：有效期、提取码、只读 / 可编辑两种权限',
+  '- AI 客服：独立页面，支持挂载文件做问答',
+  '',
+  '1. 第一期只做单用户空间，不做多人协作',
+  '2. 第二期接入对象存储与分片上传',
+  '3. 客户端只做壳，业务逻辑全部落在 Web 侧',
+  '',
+  '## 三、关键接口',
+  '',
+  '```js',
+  'GET  /api/v1/files?folderId=root',
+  'POST /api/v1/files/upload',
+  'POST /api/v1/shares   { fileId, days, code, perm }',
+  '```',
+  '',
+  '## 四、风险',
+  '',
+  '| 风险 | 影响 | 应对 |',
+  '| --- | --- | --- |',
+  '| 大文件上传超时 | 用户重传率高 | 分片 + 断点续传 |',
+  '| 分享链接被爬 | 数据外泄 | 默认带提取码、限有效期 |',
+  '',
+  '## 五、验收标准',
+  '',
+  '1. 20 个以上文件时，目录层级仍可快速定位',
+  '2. 误删可在 30 天内一键恢复',
+  '3. 分享链接可随时取消，取消后立即失效'
+].join('\n');
+
+const MD_COLOR = [
+  '# 配色规范',
+  '',
+  '## 主色',
+  '',
+  '- 品牌蓝 `#2F6BFF`：主按钮、链接、选中态',
+  '- 深蓝 `#1E52D8`：按下态与强调',
+  '- 浅蓝 `#EEF3FF`：选中背景、标签底色',
+  '',
+  '## 中性色',
+  '',
+  '- 正文 `#151C2C`，次要文字 `#64748B`，占位 `#93A1B5`',
+  '- 分割线 `#E7ECF5`，页面底色 `#F2F5FA`',
+  '',
+  '## 用法',
+  '',
+  '1. 一屏内主色面积不超过 15%',
+  '2. 危险操作只用红色描边，不做大面积填充',
+  '3. AI 相关模块统一用「机器人」图标，不用星形'
+].join('\n');
+
+const CODE_SAMPLE = [
+  '// 接口示例.js —— 文件列表与分享',
+  "import { request } from './client.js';",
+  '',
+  "const BASE = '/api/v1';",
+  '',
+  '// 拉取某个目录下的文件',
+  'export async function listFiles(folderId = "root") {',
+  '  const res = await request("GET", BASE + "/files", {',
+  '    params: { folderId }',
+  '  });',
+  '  return res.data.items;',
+  '}',
+  '',
+  '// 创建分享链接',
+  'export async function createShare(fileId, options = {}) {',
+  '  const { days = 7, code = null, perm = "read" } = options;',
+  '  if (!fileId) throw new Error("fileId required");',
+  '',
+  '  const res = await request("POST", BASE + "/shares", {',
+  '    body: { fileId, days, code, perm }',
+  '  });',
+  '',
+  '  if (res.code !== 0) {',
+  '    throw new Error(res.message || "create share failed");',
+  '  }',
+  '  return res.data.url;',
+  '}'
+].join('\n');
+
+const PDF_TEXT = {
+  title: '需求说明 v1.2',
+  sub: 'TinyDrive 文件服务 · 2026-12-04 · wlc',
+  sections: [
+    {h:'1. 项目背景', p:'现有网盘仅支持平铺列表与下载，文件数量增长后难以定位，误删也无法找回。本期补齐目录层级、预览、回收站与分享能力。'},
+    {h:'2. 功能范围', p:'包含文件与文件夹的增删改查、在线预览（图片 / PDF / Markdown / 代码）、搜索与排序、回收站 30 天保留、分享有效期与提取码配置。'},
+    {h:'3. 验收标准', p:'目录层级不超过三层时，任意文件可在两次点击内打开；删除操作必须先进入回收站；分享链接取消后立即返回 404。'},
+    {h:'4. 排期', p:'12/08 接口联调，12/15 前端提测，12/22 灰度，12/29 全量。'}
+  ]
+};
+
+/* 初始文件树 */
+let items = [
+  {id:'d1', type:'folder', name:'项目资料', parent:'root', mtime:at('2026-12-04T10:20')},
+  {id:'d2', type:'folder', name:'设计稿', parent:'root', mtime:at('2026-12-03T18:40')},
+  {id:'d3', type:'folder', name:'归档', parent:'d1', mtime:at('2026-11-28T09:10')},
+
+  {id:'f1', type:'file', name:'项目1.md', parent:'d1', size:135*K, mtime:at('2026-12-04T10:20'), content:MD_PROJECT},
+  {id:'f2', type:'file', name:'需求说明.pdf', parent:'d1', size:2.4*M, mtime:at('2026-12-04T09:05')},
+  {id:'f3', type:'file', name:'接口示例.js', parent:'d1', size:18*K, mtime:at('2026-12-02T16:32'), content:CODE_SAMPLE},
+  {id:'f4', type:'file', name:'周报-第49周.docx', parent:'d1', size:240*K, mtime:at('2026-12-01T20:15')},
+  {id:'f6', type:'file', name:'2025-12 会议记录.md', parent:'d3', size:62*K, mtime:at('2026-11-28T09:10'), content:MD_COLOR},
+  {id:'f7', type:'file', name:'旧版流程.pdf', parent:'d3', size:1.8*M, mtime:at('2026-11-20T11:00')},
+  {id:'f8', type:'file', name:'首页视觉.png', parent:'d2', size:1.2*M, mtime:at('2026-12-03T18:40')},
+  {id:'f9', type:'file', name:'配色规范.md', parent:'d2', size:24*K, mtime:at('2026-12-03T14:22'), content:MD_COLOR},
+  {id:'f5', type:'file', name:'SunloginClient_15.2.0.63064_amd64.deb', parent:'root', size:76.9*M, mtime:at('2026-11-18T13:05')}
+];
+
+let trash = [
+  {id:'t1', type:'file', name:'旧版接口文档.pdf', parent:'d1', size:1.1*M, deletedAt:at('2026-12-02T15:10')},
+  {id:'t2', type:'file', name:'测试数据.csv', parent:'root', size:320*K, deletedAt:at('2026-11-23T10:40')},
+  {id:'t3', type:'file', name:'废弃草图.png', parent:'d2', size:680*K, deletedAt:at('2026-12-04T08:30')}
+];
+
+let shares = [
+  {id:'sh1', itemId:'f1', token:'a3k9QmZx', code:'A3K9', perm:'read', days:0, expireAt:null, created:at('2026-12-02T11:20'), visits:12, name:'项目1.md'}
+];
+
+const state = {
+  cwd: 'root',
+  expanded: new Set(['root']),
+  uploadTo: null,
+  q: '', type: 'all', sortKey: 'mtime', sortDir: 'desc', mode: 'list',
+  previewId: null, shareId: null,
+  usedKb: 1.7, ctxQuota: 256,
+  sessions: [
+    {id:'s1', title:'一加一等于几', msgs:[
+      {role:'user', text:'你是谁'},
+      {role:'ai', text:'我是 TinyDrive 的聊天助手，平时帮你聊聊天、答答疑，还能查天气、搜点公开信息，网盘相关的问题也能搭把手。\n\n有啥想问的直接说就行。'},
+      {role:'user', text:'当前时间'},
+      {role:'ai', text:'2026年12月5日，星期六，14:15（北京时间）。周六下午，正事儿可以缓缓了。'}
+    ]},
+    {id:'s2', title:'项目文档摘要', msgs:[
+      {role:'user', text:'帮我概括一下项目1.md 的要点'},
+      {role:'ai', text:'「项目1.md」约 135 KB，围绕三块内容展开：\n\n1. 背景与目标：统一文件列表、传输与 AI 客服入口；\n2. 范围与排期：三期推进，先单用户后协作；\n3. 风险与验收：大文件分片、分享默认带提取码。\n\n需要我按章节出更细的摘要吗？'}
+    ]},
+    {id:'s3', title:'网盘使用答疑', msgs:[
+      {role:'user', text:'单个文件最大能上传多大？'},
+      {role:'ai', text:'当前演示空间单文件上限 200 MB，总空间 1 GB。超过上限的文件建议分卷压缩后再上传。'}
+    ]},
+    {id:'s4', title:'周报润色', msgs:[
+      {role:'user', text:'把这周的进展写成三句话的周报'},
+      {role:'ai', text:'本周完成目录层级与文件列表的联调，在线预览与回收站已进入自测，分享配置页剩余提取码校验，预计下周一交付。'}
+    ]},
+    {id:'s5', title:'接口报错排查', msgs:[
+      {role:'user', text:'上传接口返回 413 是什么原因'},
+      {role:'ai', text:'413 表示请求体超过服务端限制：先核对网关与后端的 body 上限，再看是否走了分片上传。'}
+    ]}
+  ],
+  active: 's1',
+  model: 'glm-5.3-flash',
+  attach: null,
+  busy: false
+};
+
+/* =========================================================
+   2. 基础工具
+   ========================================================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const nid = (p) => p + Math.random().toString(36).slice(2, 8);
+
+function fmtSize(b){
+  if (b >= G) return (b/G).toFixed(2) + ' GB';
+  if (b >= M) return (b/M).toFixed(1) + ' MB';
+  if (b >= K) return (b/K).toFixed(1) + ' KB';
+  return (b || 0) + ' B';
+}
+function pad(n){ return n < 10 ? '0' + n : '' + n; }
+function fmtTime(ts){
+  if (!ts) return '—';
+  const d = new Date(ts), now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  const y = new Date(now.getTime() - 86400000);
+  const isY = d.getFullYear()===y.getFullYear() && d.getMonth()===y.getMonth() && d.getDate()===y.getDate();
+  if (sameDay) return '今天 ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  if (isY) return '昨天 ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  return pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function kindOf(name){
+  const e = (name.split('.').pop() || '').toLowerCase();
+  if (['md','markdown'].includes(e)) return 'md';
+  if (e === 'pdf') return 'pdf';
+  if (['doc','docx','rtf','txt','xls','xlsx','ppt','pptx','csv'].includes(e)) return 'doc';
+  if (['png','jpg','jpeg','gif','webp','svg','bmp'].includes(e)) return 'img';
+  if (['js','mjs','ts','tsx','json','py','java','go','sh','css','html','sql','yml','yaml'].includes(e)) return 'code';
+  if (['zip','rar','7z','tar','gz','deb','exe','dmg','apk'].includes(e)) return 'zip';
+  return 'other';
+}
+const CAT = { md:'doc', pdf:'doc', doc:'doc', txt:'doc', img:'image', code:'code', zip:'zip', other:'other' };
+function badgeOf(it){
+  if (it.type === 'folder') return 'folder';
+  return kindOf(it.name);
+}
+function badgeText(it){
+  if (it.type === 'folder') return '📁';
+  const e = (it.name.split('.').pop() || '?').toUpperCase();
+  return e.length > 4 ? e.slice(0, 4) : e;
+}
+function typeName(it){
+  if (it.type === 'folder') return '文件夹';
+  const k = kindOf(it.name);
+  return {md:'Markdown 文档', pdf:'PDF 文档', doc:'Office 文档', img:'图片', code:'代码文件', zip:'压缩包', other:'文件'}[k];
+}
+let toastTimer = null;
+function toast(msg){
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2200);
+}
+
+/* 数据查询 */
+const findItem = (id) => items.find((i) => i.id === id);
+const findTrash = (id) => trash.find((i) => i.id === id);
+const childrenOf = (id) => items.filter((i) => i.parent === id);
+function pathNames(id){
+  const names = [];
+  let cur = id, guard = 0;
+  while (cur && cur !== 'root' && guard++ < 20){
+    const it = findItem(cur) || findTrash(cur);
+    if (!it) break;
+    names.unshift(it.name);
+    cur = it.parent;
+  }
+  return names;
+}
+const pathText = (id) => pathNames(id).join(' / ') || '全部文件';
+function folderDepth(id, guard = 0){
+  if (guard > 20) return 0;
+  const it = findItem(id);
+  if (!it || it.parent === 'root') return 0;
+  return 1 + folderDepth(it.parent, guard + 1);
+}
+function descendants(id){
+  const out = [];
+  const walk = (p) => {
+    items.filter((i) => i.parent === p).forEach((i) => { out.push(i); if (i.type === 'folder') walk(i.id); });
+  };
+  walk(id);
+  return out;
+}
+
+/* =========================================================
+   3. 渲染：目录树 / 面包屑 / 文件列表
+   ========================================================= */
+function ensureExpanded(id){
+  let cur = id, guard = 0;
+  while (cur && cur !== 'root' && guard++ < 20){
+    const it = findItem(cur);
+    if (!it) break;
+    state.expanded.add(it.parent);
+    cur = it.parent;
+  }
+  state.expanded.add('root');
+}
+function toggleFolder(id){
+  if (state.expanded.has(id)) state.expanded.delete(id);
+  else state.expanded.add(id);
+  renderTree();
+}
+function navTo(id){
+  state.cwd = id;
+  state.q = '';
+  state.uploadTo = null;
+  const q = $('#qInput');
+  if (q) q.value = '';
+  if (id !== 'root') state.expanded.add(id);
+  ensureExpanded(id);
+  renderDrive();
+}
+
+const folderIco = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2a2 2 0 0 1 2-2h3.2l1.8 2.2h8a2 2 0 0 1 2 2v8.4a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/></svg>`;
+const rootIco = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="3.6" width="7" height="7" rx="1.4"/><rect x="13.4" y="3.6" width="7" height="7" rx="1.4"/><rect x="3.6" y="13.4" width="7" height="7" rx="1.4"/><rect x="13.4" y="13.4" width="7" height="7" rx="1.4"/></svg>`;
+
+function renderTree(){
+  ensureExpanded(state.cwd);
+  const rows = [];
+  const draw = (id, name, depth, count, isRoot) => {
+    const open = state.expanded.has(id);
+    const hasKids = count > 0;
+    const active = state.cwd === id;
+    rows.push(`<div class="tree-row ${active ? 'on' : ''}" data-id="${id}" style="padding-left:${6 + depth * 14}px">
+      <button class="tr-caret ${hasKids ? '' : 'is-leaf'}" data-caret="${id}" aria-label="${open ? '收起' : '展开'}">${hasKids ? (open ? '▾' : '▸') : '·'}</button>
+      <span class="ti">${isRoot ? rootIco : folderIco}</span>
+      <button class="tn" data-enter="${id}" title="${esc(name)}">${esc(name)}</button>
+      <span class="tc">${count || ''}</span>
+    </div>`);
+    if (open && hasKids){
+      childrenOf(id).filter((i) => i.type === 'folder')
+        .forEach((f) => draw(f.id, f.name, depth + 1, childrenOf(f.id).length, false));
+    }
+  };
+  draw('root', '全部文件', 0, childrenOf('root').length, true);
+  $('#tree').innerHTML = rows.join('');
+}
+$('#tree').addEventListener('click', (e) => {
+  const caret = e.target.closest('[data-caret]');
+  if (caret){
+    if (!caret.classList.contains('is-leaf')) toggleFolder(caret.dataset.caret);
+    return;
+  }
+  const row = e.target.closest('.tree-row');
+  if (!row) return;
+  if (row.dataset.id === state.cwd) return;
+  navTo(row.dataset.id);
+});
+
+function renderCrumbs(){
+  const path = pathNames(state.cwd);
+  const crumbs = [`<button class="crumb ${!path.length ? 'cur' : ''}" data-id="root">全部文件</button>`];
+  let acc = [];
+  // 逐级构造
+  const chain = [];
+  let cur = state.cwd;
+  while (cur && cur !== 'root'){
+    const it = findItem(cur);
+    if (!it) break;
+    chain.unshift(it);
+    cur = it.parent;
+  }
+  chain.forEach((it, i) => {
+    crumbs.push('<span class="sep">/</span>');
+    crumbs.push(`<button class="crumb ${i === chain.length - 1 ? 'cur' : ''}" data-id="${it.id}">${esc(it.name)}</button>`);
+  });
+  $('#crumbs').innerHTML = crumbs.join('');
+}
+$('#crumbs').addEventListener('click', (e) => {
+  const b = e.target.closest('.crumb');
+  if (!b) return;
+  navTo(b.dataset.id);
+});
+
+function visibleItems(){
+  let list;
+  const q = state.q.trim().toLowerCase();
+  if (q){
+    list = items.filter((i) => i.name.toLowerCase().includes(q));
+  } else {
+    list = childrenOf(state.cwd);
+  }
+  if (state.type !== 'all'){
+    list = list.filter((i) => i.type === 'folder' || CAT[kindOf(i.name)] === state.type);
+  }
+  const dir = state.sortDir === 'asc' ? 1 : -1;
+  return list.sort((a, b) => {
+    if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+    if (state.sortKey === 'name') return dir * a.name.localeCompare(b.name, 'zh');
+    if (state.sortKey === 'size') return dir * ((a.size || 0) - (b.size || 0));
+    return dir * ((a.mtime || 0) - (b.mtime || 0));
+  });
+}
+
+function rowHtml(it){
+  const k = badgeOf(it);
+  const pathLine = state.q.trim() ? `<span class="fpath">${esc(pathText(it.parent))}</span>` : '';
+  return `<div class="tr" data-id="${it.id}">
+    <div class="file-cell">
+      <span class="fic ${k}">${it.type === 'folder' ? '📁' : esc(badgeText(it))}</span>
+      <span class="fname" data-open="${it.id}" title="${esc(it.name)}">${esc(it.name)}${pathLine}</span>
+    </div>
+    <span class="fsize">${it.type === 'folder' ? childrenOf(it.id).length + ' 项' : fmtSize(it.size)}</span>
+    <span class="fmtime">${fmtTime(it.mtime)}</span>
+    <div class="acts">
+      <button class="act act-ghost" data-act="${it.type === 'folder' ? 'open' : 'preview'}">${it.type === 'folder' ? '打开' : '预览'}</button>
+      <button class="act act-primary" data-act="ask">问 AI</button>
+      <button class="act act-blue" data-act="share">分享</button>
+      <button class="act act-icon" data-act="more" aria-label="更多">⋯</button>
+    </div>
+  </div>`;
+}
+
+function cardHtml(it){
+  const k = badgeOf(it);
+  return `<div class="card" data-id="${it.id}">
+    <button class="more" data-act="more">⋯</button>
+    <span class="fic ${k}">${it.type === 'folder' ? '📁' : esc(badgeText(it))}</span>
+    <span class="card-name" data-open="${it.id}">${esc(it.name)}</span>
+    <span class="card-meta">${it.type === 'folder' ? childrenOf(it.id).length + ' 项' : fmtSize(it.size)} · ${fmtTime(it.mtime)}</span>
+  </div>`;
+}
+
+function renderFiles(){
+  const list = visibleItems();
+  const total = list.filter((i) => i.type === 'file').reduce((s, i) => s + (i.size || 0), 0);
+
+  $('#fileRows').innerHTML = list.map(rowHtml).join('');
+  $('#gridWrap').innerHTML = list.map(cardHtml).join('');
+  $('#listWrap').hidden = state.mode !== 'list';
+  $('#gridWrap').hidden = state.mode !== 'grid';
+  $('#fileEmpty').hidden = list.length > 0;
+  $('#fileEmpty').innerHTML = state.q.trim()
+    ? '<b>没有匹配的文件</b>换个关键词，或清空搜索再试试'
+    : '<b>这里还没有内容</b>拖一个文件上来，或先建个文件夹';
+
+  const title = state.q.trim() ? `搜索结果` : '文件列表';
+  $('#panelTitle').textContent = title;
+  $('#fileCount').textContent = `${list.length} 项 · ${fmtSize(total)}`;
+  $('#trashNum').textContent = trash.length;
+  $('#shareNum').textContent = shares.length;
+
+  const used = items.filter((i) => i.type === 'file').reduce((s, i) => s + (i.size || 0), 0);
+  $('#quotaUsed').textContent = fmtSize(used) + ' / ';
+  $('#quotaBar').style.width = Math.min(100, used / G * 100).toFixed(2) + '%';
+  $('#clearQ').hidden = !state.q.trim();
+}
+
+/* 列表交互 */
+function rowAction(act, id, anchor){
+  const it = findItem(id) || findTrash(id);
+  if (!it) return;
+  if (act === 'open'){
+    if (it.type === 'folder') navTo(it.id);
+    else openPreview(it.id);
+  }
+  if (act === 'preview') openPreview(it.id);
+  if (act === 'ask') askFile(it.id);
+  if (act === 'share') openShare(it.id);
+  if (act === 'more') openCtx(anchor, it.id);
+  if (act === 'download') toast(`已开始下载「${it.name}」`);
+}
+document.addEventListener('click', (e) => {
+  const openBtn = e.target.closest('[data-open]');
+  if (openBtn){
+    const it = findItem(openBtn.dataset.open);
+    if (it){
+      if (it.type === 'folder') navTo(it.id);
+      else openPreview(it.id);
+    }
+    return;
+  }
+  const actBtn = e.target.closest('[data-act]');
+  if (actBtn){
+    const row = actBtn.closest('[data-id]');
+    if (row) rowAction(actBtn.dataset.act, row.dataset.id, actBtn);
+  }
+});
+
+/* 工具条 */
+$('#qInput').addEventListener('input', (e) => {
+  state.q = e.target.value;
+  renderFiles();
+});
+$('#clearQ').addEventListener('click', () => {
+  state.q = ''; $('#qInput').value = ''; renderFiles(); $('#qInput').focus();
+});
+$('#typeSel').addEventListener('change', (e) => { state.type = e.target.value; renderFiles(); });
+$('#sortSel').addEventListener('change', (e) => { state.sortKey = e.target.value; renderFiles(); });
+$('#sortDirBtn').addEventListener('click', () => {
+  state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+  $('#sortDirBtn').textContent = state.sortDir === 'desc' ? '↓' : '↑';
+  renderFiles();
+});
+$('#viewSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-v]');
+  if (!b) return;
+  state.mode = b.dataset.v;
+  $$('#viewSeg button').forEach((x) => x.classList.toggle('on', x === b));
+  renderFiles();
+});
+
+function renderUploadTarget(){
+  const sel = $('#uploadTarget');
+  if (!sel) return;
+  const opts = ['<option value="root">全部文件</option>'];
+  const walk = (parent, depth) => {
+    childrenOf(parent).filter((i) => i.type === 'folder').forEach((f) => {
+      opts.push(`<option value="${f.id}">${'　'.repeat(depth + 1)}${esc(f.name)}</option>`);
+      walk(f.id, depth + 1);
+    });
+  };
+  walk('root', 0);
+  sel.innerHTML = opts.join('');
+  const want = state.uploadTo || state.cwd;
+  sel.value = findItem(want) || want === 'root' ? want : 'root';
+}
+function renderDrive(){
+  renderTree(); renderCrumbs(); renderFiles(); renderUploadTarget();
+}
+
+/* =========================================================
+   4. 预览
+   ========================================================= */
+function openPreview(id){
+  const it = findItem(id);
+  if (!it || it.type === 'folder') return;
+  state.previewId = id;
+  const k = kindOf(it.name);
+  const ico = $('#pvIco');
+  ico.className = 'fic ' + k;
+  ico.textContent = badgeText(it);
+  $('#pvName').textContent = it.name;
+  $('#pvSub').textContent = `${typeName(it)} · ${fmtSize(it.size)} · ${fmtTime(it.mtime)} 修改`;
+
+  $('#pvBody').innerHTML = renderPreviewBody(it, k);
+  $('#pvDemo').hidden = !['img','pdf'].includes(k);
+  if (k === 'img') $('#pvDemo').textContent = '示例预览：图片由前端生成，接入真实文件时替换为原图';
+  if (k === 'pdf') $('#pvDemo').textContent = '示例预览：真实接入时渲染 PDF 每一页（可翻页、可缩放）';
+
+  $('#preview').classList.add('on');
+  $('#pvScrim').classList.add('on');
+  $('#preview').setAttribute('aria-hidden', 'false');
+}
+function closePreview(){
+  $('#preview').classList.remove('on');
+  $('#pvScrim').classList.remove('on');
+  $('#preview').setAttribute('aria-hidden', 'true');
+  state.previewId = null;
+}
+$('#pvClose').addEventListener('click', closePreview);
+$('#pvScrim').addEventListener('click', closePreview);
+
+function renderPreviewBody(it, k){
+  if (k === 'md') return `<div class="md">${mdToHtml(it.content || '# ' + it.name + '\n\n暂无内容')}</div>`;
+  if (k === 'code') return codeToHtml(it.content || '// 暂无内容');
+  if (k === 'img') return imageDemo(it.name);
+  if (k === 'pdf') return pdfDemo(it.name);
+  return `<div class="pv-unsupported">
+    <span class="fic ${k}">${badgeText(it)}</span>
+    <b>${esc(it.name)}</b>
+    <p>该格式暂不支持在线预览，可下载后用本地应用打开，或直接让 AI 读取内容。</p>
+    <div class="row" style="margin-top:6px">
+      <button class="btn btn-ghost sm" onclick="toast('已开始下载')">下载文件</button>
+      <button class="btn btn-soft sm" onclick="askFile('${it.id}')">用 AI 解读</button>
+    </div>
+  </div>`;
+}
+
+function inlineMd(s){
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code class="ic">$1</code>');
+}
+function mdToHtml(md){
+  const lines = md.split('\n');
+  const out = [];
+  let inCode = false, codeBuf = [], listType = null, i = 0;
+  const closeList = () => { if (listType){ out.push(listType === 'ul' ? '</ul>' : '</ol>'); listType = null; } };
+
+  while (i < lines.length){
+    const line = lines[i];
+
+    if (/^\s*```/.test(line)){
+      if (inCode){ out.push('<pre><code>' + esc(codeBuf.join('\n')) + '</code></pre>'); codeBuf = []; inCode = false; i++; }
+      else { closeList(); inCode = true; i++; }
+      continue;
+    }
+    if (inCode){ codeBuf.push(line); i++; continue; }
+
+    // 表格：连续的 | 开头行
+    if (/^\|/.test(line.trim())){
+      closeList();
+      const rows = [];
+      while (i < lines.length && /^\|/.test(lines[i].trim())){ rows.push(lines[i].trim()); i++; }
+      const body = rows.filter((r) => !/^\|[\s:|-]+\|?$/.test(r));
+      const cells = (r) => r.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+      const th = body.length ? cells(body[0]) : [];
+      const rest = body.slice(1);
+      out.push('<table class="md-table"><thead><tr>' + th.map((c) => `<th>${inlineMd(c)}</th>`).join('') + '</tr></thead><tbody>' +
+        rest.map((r) => '<tr>' + cells(r).map((c) => `<td>${inlineMd(c)}</td>`).join('') + '</tr>').join('') + '</tbody></table>');
+      continue;
+    }
+
+    if (/^\s*$/.test(line)){ closeList(); i++; continue; }
+
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    if (h){ closeList(); const lv = h[1].length; out.push(`<h${lv}>${inlineMd(h[2])}</h${lv}>`); i++; continue; }
+    if (/^>\s?/.test(line)){ closeList(); out.push('<blockquote>' + inlineMd(line.replace(/^>\s?/, '')) + '</blockquote>'); i++; continue; }
+    if (/^[-*]\s+/.test(line)){
+      if (listType !== 'ul'){ closeList(); out.push('<ul>'); listType = 'ul'; }
+      out.push('<li>' + inlineMd(line.replace(/^[-*]\s+/, '')) + '</li>'); i++; continue;
+    }
+    if (/^\d+\.\s+/.test(line)){
+      if (listType !== 'ol'){ closeList(); out.push('<ol>'); listType = 'ol'; }
+      out.push('<li>' + inlineMd(line.replace(/^\d+\.\s+/, '')) + '</li>'); i++; continue;
+    }
+    if (/^\s*---+\s*$/.test(line)){ closeList(); out.push('<hr>'); i++; continue; }
+
+    closeList();
+    out.push('<p>' + inlineMd(line) + '</p>');
+    i++;
+  }
+  if (inCode) out.push('<pre><code>' + esc(codeBuf.join('\n')) + '</code></pre>');
+  closeList();
+  return out.join('');
+}
+function codeToHtml(code){
+  const lines = code.split('\n');
+  const body = lines.map((ln, i) => `<div class="ln"><i>${i + 1}</i><code>${hlLine(ln)}</code></div>`).join('');
+  return `<div class="code-wrap">${body}</div>`;
+}
+function hlLine(line){
+  const re = /('[^']*'|"[^"]*")|(\/\/.*)$|\b(const|let|var|function|return|await|async|import|export|from|if|else|new|class|try|catch|throw)\b/g;
+  let out = '', last = 0, m;
+  while ((m = re.exec(line))){
+    out += esc(line.slice(last, m.index));
+    if (m[1]) out += '<span class="st">' + esc(m[1]) + '</span>';
+    else if (m[2]) { out += '<span class="cm">' + esc(m[2]) + '</span>'; last = line.length; break; }
+    else out += '<span class="kw">' + esc(m[3]) + '</span>';
+    last = re.lastIndex;
+  }
+  return out + esc(line.slice(last));
+}
+function imageDemo(name){
+  return `<div class="img-demo">
+    <svg viewBox="0 0 800 500" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#e8f0ff"/><stop offset="55%" stop-color="#f3f7ff"/><stop offset="100%" stop-color="#eef4ff"/>
+        </linearGradient>
+        <linearGradient id="bl" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#4b86ff"/><stop offset="100%" stop-color="#2352e5"/>
+        </linearGradient>
+      </defs>
+      <rect width="800" height="500" fill="url(#bg)"/>
+      <circle cx="660" cy="120" r="120" fill="#dfe9ff" opacity="0.7"/>
+      <circle cx="120" cy="430" r="150" fill="#e6efff" opacity="0.8"/>
+      <rect x="56" y="54" width="688" height="392" rx="18" fill="#ffffff" opacity="0.9"/>
+      <rect x="86" y="86" width="150" height="24" rx="6" fill="url(#bl)"/>
+      <rect x="86" y="126" width="360" height="14" rx="7" fill="#dbe5f5"/>
+      <rect x="86" y="150" width="250" height="14" rx="7" fill="#e7edf9"/>
+      <rect x="86" y="196" width="188" height="118" rx="12" fill="#f3f7ff" stroke="#e2eaf8"/>
+      <rect x="292" y="196" width="188" height="118" rx="12" fill="#f3f7ff" stroke="#e2eaf8"/>
+      <rect x="498" y="196" width="188" height="118" rx="12" fill="#f3f7ff" stroke="#e2eaf8"/>
+      <rect x="104" y="216" width="88" height="12" rx="6" fill="#c9d9f5"/>
+      <rect x="104" y="240" width="140" height="10" rx="5" fill="#e2eaf8"/>
+      <rect x="104" y="258" width="120" height="10" rx="5" fill="#e8effa"/>
+      <rect x="310" y="216" width="88" height="12" rx="6" fill="#c9d9f5"/>
+      <rect x="310" y="240" width="140" height="10" rx="5" fill="#e2eaf8"/>
+      <rect x="310" y="258" width="120" height="10" rx="5" fill="#e8effa"/>
+      <rect x="516" y="216" width="88" height="12" rx="6" fill="#c9d9f5"/>
+      <rect x="516" y="240" width="140" height="10" rx="5" fill="#e2eaf8"/>
+      <rect x="610" y="342" width="104" height="34" rx="17" fill="url(#bl)"/>
+      <text x="56" y="470" font-family="sans-serif" font-size="12" fill="#8fa2bd">${esc(name)} · 设计稿示例</text>
+    </svg>
+  </div>`;
+}
+
+function pdfDemo(name){
+  const pages = PDF_TEXT.sections.map((s, i) => `
+    <div class="pdf-page">
+      <h3>${PDF_TEXT.title}</h3>
+      <div class="pdf-sub">${PDF_TEXT.sub} · 第 ${i + 1} / ${PDF_TEXT.sections.length} 页</div>
+      <h4>${esc(s.h)}</h4>
+      <p>${esc(s.p)}</p>
+      <div class="bar-line" style="width:96%"></div>
+      <div class="bar-line" style="width:88%"></div>
+      <div class="bar-line" style="width:72%"></div>
+      <div class="pg-no">— ${i + 1} —</div>
+    </div>`).join('');
+  return pages;
+}
+
+/* 预览底部操作 */
+$('#pvDownload').addEventListener('click', () => {
+  const it = findItem(state.previewId);
+  if (it) toast(`已开始下载「${it.name}」`);
+});
+$('#pvAsk').addEventListener('click', () => {
+  const id = state.previewId;
+  closePreview();
+  askFile(id);
+});
+$('#pvShare').addEventListener('click', () => {
+  const it = findItem(state.previewId);
+  if (it) openShare(it.id);
+});
+$('#pvRename').addEventListener('click', () => {
+  const it = findItem(state.previewId);
+  if (!it) return;
+  openRename(it.id, () => {
+    $('#pvName').textContent = it.name;
+    $('#pvSub').textContent = `${typeName(it)} · ${fmtSize(it.size)} · ${fmtTime(it.mtime)} 修改`;
+  });
+});
+
+/* =========================================================
+   5. 新建 / 重命名 / 移动 / 删除
+   ========================================================= */
+/* 模态框基础 */
+function openModal(cfg){
+  $('#modalTitle').textContent = cfg.title;
+  $('#modalBody').innerHTML = cfg.body || '';
+  $('#modalOk').textContent = cfg.ok || '确定';
+  $('#modalOk').hidden = !!cfg.hideOk;
+  $('#modalCancel').textContent = cfg.cancel || '取消';
+  $('#modalCancel').hidden = !!cfg.hideCancel;
+  $('#modalOk').onclick = () => {
+    if (cfg.onOk && cfg.onOk() === false) return;
+    closeModal();
+  };
+  $('#modal').classList.add('on');
+  $('#modalScrim').classList.add('on');
+  closeCtx();
+}
+function closeModal(){
+  $('#modal').classList.remove('on');
+  $('#modalScrim').classList.remove('on');
+}
+$('#modalCancel').addEventListener('click', closeModal);
+$('#modalX').addEventListener('click', closeModal);
+$('#modalScrim').addEventListener('click', closeModal);
+
+/* 新建文件夹 */
+$('#newFolderBtn').addEventListener('click', () => {
+  openModal({
+    title: '新建文件夹',
+    body: `<label class="field"><span class="field-label">名称</span>
+      <input class="input" id="nfInput" value="新建文件夹" maxlength="40">
+      <span class="field-hint">位置：${esc(pathText(state.cwd))}</span></label>`,
+    ok: '创建',
+    onOk: () => {
+      const v = ($('#nfInput').value || '').trim();
+      if (!v){ toast('名称不能为空'); return false; }
+      if (childrenOf(state.cwd).some((i) => i.name === v)){ toast('当前目录已有同名项'); return false; }
+      items.push({ id: nid('d'), type: 'folder', name: v, parent: state.cwd, mtime: Date.now() });
+      renderDrive();
+      toast(`已创建文件夹「${v}」`);
+    }
+  });
+  setTimeout(() => { const el = $('#nfInput'); if (el){ el.focus(); el.select(); } }, 60);
+});
+
+/* 重命名 */
+function openRename(id, after){
+  const it = findItem(id);
+  if (!it) return;
+  openModal({
+    title: '重命名',
+    body: `<label class="field"><span class="field-label">名称</span>
+      <input class="input" id="rnInput" value="${esc(it.name)}" maxlength="80"></label>`,
+    ok: '保存',
+    onOk: () => {
+      const v = ($('#rnInput').value || '').trim();
+      if (!v){ toast('名称不能为空'); return false; }
+      if (childrenOf(it.parent).some((x) => x.id !== it.id && x.name === v)){ toast('同目录已有同名项'); return false; }
+      it.name = v;
+      it.mtime = Date.now();
+      renderDrive();
+      if (state.previewId === it.id) $('#pvName').textContent = v;
+      if (after) after();
+      toast('已重命名');
+    }
+  });
+  setTimeout(() => { const el = $('#rnInput'); if (el){ el.focus(); el.select(); } }, 60);
+}
+
+/* 移动 */
+function openMove(id){
+  const it = findItem(id);
+  if (!it) return;
+  const banned = new Set([it.id, ...(it.type === 'folder' ? descendants(it.id).map((x) => x.id) : [])]);
+  const opts = [`<option value="root">全部文件</option>`];
+  const walk = (parent, depth) => {
+    childrenOf(parent).filter((i) => i.type === 'folder' && !banned.has(i.id)).forEach((f) => {
+      const d = depth + 1;
+      opts.push(`<option value="${f.id}" ${it.parent === f.id ? 'selected' : ''}>${'　'.repeat(d)}${esc(f.name)}</option>`);
+      walk(f.id, d);
+    });
+  };
+  walk('root', 0);
+  openModal({
+    title: '移动到',
+    body: `<div class="field"><span class="field-label">目标文件夹</span>
+      <select id="mvSel">${opts.join('')}</select>
+      <span class="field-hint">原位置：${esc(pathText(it.parent))}</span></div>`,
+    ok: '移动',
+    onOk: () => {
+      const target = $('#mvSel').value;
+      if (target === it.parent){ toast('已经在这个目录里了'); return; }
+      it.parent = target;
+      it.mtime = Date.now();
+      renderDrive();
+      toast(`已移动到「${pathText(target)}」`);
+    }
+  });
+}
+
+/* 删除 → 回收站 */
+function confirmDelete(id){
+  const it = findItem(id);
+  if (!it) return;
+  const kids = it.type === 'folder' ? descendants(id) : [];
+  openModal({
+    title: '移入回收站',
+    body: `<p class="warn-text">「${esc(it.name)}」${kids.length ? `及其中的 ${kids.length} 项内容` : ''}将被移到回收站，<b>30 天内可随时恢复</b>。</p>`,
+    ok: '移入回收站',
+    onOk: () => {
+      const all = [it, ...kids];
+      const batch = nid('b');
+      all.forEach((x) => {
+        items = items.filter((y) => y.id !== x.id);
+        trash.push({ ...x, deletedAt: Date.now(), originalParent: x.parent, batch });
+      });
+      shares = shares.filter((s) => !all.some((x) => x.id === s.itemId));
+      if (state.previewId && all.some((x) => x.id === state.previewId)) closePreview();
+      renderDrive();
+      toast('已移入回收站，可在 30 天内恢复');
+    }
+  });
+}
+
+/* 菜单 */
+function openCtx(anchor, id){
+  const it = findItem(id);
+  if (!it) return;
+  const menu = $('#ctxMenu');
+  const more = it.type === 'file' ? `<button data-c="download">下载</button>` : '';
+  menu.innerHTML = `${more}
+    <button data-c="rename">重命名</button>
+    <button data-c="move">移动到…</button>
+    <button data-c="share">分享</button>
+    <div class="hr"></div>
+    <button data-c="delete" class="danger">移入回收站</button>`;
+  menu.classList.add('on');
+  const r = anchor.getBoundingClientRect();
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  let left = Math.min(window.innerWidth - w - 10, r.right - w);
+  let top = r.bottom + 6;
+  if (top + h > window.innerHeight - 10) top = r.top - h - 6;
+  menu.style.left = Math.max(10, left) + 'px';
+  menu.style.top = Math.max(10, top) + 'px';
+  menu.dataset.id = id;
+}
+function closeCtx(){ $('#ctxMenu').classList.remove('on'); }
+$('#ctxMenu').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-c]');
+  if (!b) return;
+  const id = $('#ctxMenu').dataset.id;
+  const c = b.dataset.c;
+  closeCtx();
+  if (c === 'download'){ const it = findItem(id); if (it) toast(`已开始下载「${it.name}」`); }
+  if (c === 'rename') openRename(id);
+  if (c === 'move') openMove(id);
+  if (c === 'share') openShare(id);
+  if (c === 'delete') confirmDelete(id);
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#ctxMenu') && !e.target.closest('[data-act="more"]')) closeCtx();
+});
+window.addEventListener('scroll', closeCtx, true);
+
+/* =========================================================
+   6. 分享
+   ========================================================= */
+function genCode(len = 4){
+  const s = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < len; i++) out += s[Math.floor(Math.random() * s.length)];
+  return out;
+}
+function genToken(len = 8){
+  let out = '';
+  for (let i = 0; i < len; i++) out += Math.random().toString(36).slice(2, 3);
+  return out;
+}
+function shareUrl(s){ return 'https://tinydrive.demo/s/' + s.token; }
+function expireText(s){
+  if (!s.expireAt) return '永久有效';
+  const d = new Date(s.expireAt);
+  const past = s.expireAt < Date.now();
+  return (past ? '已于 ' : '') + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + (past ? ' 过期' : ' 到期');
+}
+
+function openShare(id){
+  const it = findItem(id);
+  if (!it) return;
+  state.shareId = id;
+  const code = genCode();
+  openModal({
+    title: '创建分享链接',
+    body: `
+      <div class="share-file">
+        <span class="fic ${badgeOf(it)}">${it.type === 'folder' ? '📁' : esc(badgeText(it))}</span>
+        <span>${esc(it.name)}</span>
+        <span style="margin-left:auto;font-size:11.5px;color:#93a1b5">${it.type === 'folder' ? childrenOf(it.id).length + ' 项' : fmtSize(it.size)}</span>
+      </div>
+
+      <div class="field"><span class="field-label">有效期</span>
+        <div class="seg wide" id="shExp">
+          <button data-v="1">1 天</button><button data-v="7" class="on">7 天</button><button data-v="30">30 天</button><button data-v="0">永久</button>
+        </div>
+      </div>
+
+      <div class="field"><span class="field-label">提取码</span>
+        <label class="check"><input type="checkbox" id="shNeed" checked> 需要提取码</label>
+        <div class="row"><input class="input" id="shCode" value="${code}" maxlength="6" style="text-transform:uppercase">
+          <button class="btn btn-ghost sm" id="shRegen">换一个</button></div>
+      </div>
+
+      <div class="field"><span class="field-label">权限</span>
+        <div class="seg wide" id="shPerm">
+          <button data-v="read" class="on">只读</button><button data-v="edit">可编辑</button>
+        </div>
+      </div>
+      <span class="field-hint">演示环境：链接不会真实对外开放</span>`,
+    ok: '创建分享',
+    onOk: () => {
+      const expBtn = $('#shExp button.on');
+      const permBtn = $('#shPerm button.on');
+      const days = Number(expBtn ? expBtn.dataset.v : 7);
+      const perm = permBtn ? permBtn.dataset.v : 'read';
+      const need = $('#shNeed').checked;
+      let codeV = ($('#shCode').value || '').trim().toUpperCase();
+      if (need && !codeV){ toast('请填写提取码，或关闭「需要提取码」'); return false; }
+      const s = {
+        id: nid('sh'), itemId: id, name: it.name, token: genToken(8),
+        code: need ? codeV : null, perm, days,
+        expireAt: days ? Date.now() + days * 86400000 : null,
+        created: Date.now(), visits: 0
+      };
+      shares.unshift(s);
+      renderFiles();
+      showShareSuccess(s);
+      return false;
+    }
+  });
+
+  $('#modalBody').onclick = (e) => {
+    const seg = e.target.closest('.seg button');
+    if (seg){
+      const parent = seg.parentElement;
+      $$('button', parent).forEach((b) => b.classList.toggle('on', b === seg));
+    }
+    if (e.target.closest('#shRegen')) $('#shCode').value = genCode();
+  };
+}
+
+function showShareSuccess(s){
+  const url = shareUrl(s);
+  openModal({
+    title: '分享已创建',
+    hideCancel: true,
+    body: `
+      <div class="ok-ico">✓</div>
+      <p class="ok-tip">「${esc(s.name)}」的分享链接已生成，${s.expireAt ? expireText(s) : '永久有效'}</p>
+      <div class="copy-box">
+        <input readonly value="${url}" id="shUrl">
+        <button class="btn btn-primary sm" id="shCopy">复制</button>
+      </div>
+      <div class="ok-meta">${s.code ? '提取码 <b>' + s.code + '</b> · ' : ''}${s.perm === 'read' ? '只读' : '可编辑'} · 已加入「我的分享」</div>`,
+    ok: '完成',
+    onOk: () => { /* 关闭 */ }
+  });
+  $('#shCopy').addEventListener('click', () => {
+    const val = $('#shUrl').value;
+    copyText(val);
+  });
+}
+
+function copyText(t){
+  const done = () => toast('已复制到剪贴板');
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(done).catch(() => fallback());
+  } else fallback();
+  function fallback(){
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch(e){ toast('复制失败，请手动选择'); }
+    document.body.removeChild(ta);
+  }
+}
+
+/* 我的分享 */
+function renderShares(){
+  const rows = shares.map((s) => {
+    const expired = s.expireAt && s.expireAt < Date.now();
+    const perm = s.perm === 'read' ? '只读' : '可编辑';
+    return `<div class="tr" data-id="${s.id}">
+      <div class="file-cell">
+        <span class="fic ${badgeOf({type:'file', name:s.name})}">${badgeText({type:'file', name:s.name})}</span>
+        <span class="fname" style="cursor:default">${esc(s.name)}</span>
+      </div>
+      <div class="link-cell">
+        <span class="link-txt">tinydrive.demo/s/${esc(s.token)}</span>
+        ${s.code ? `<span class="code-tag">${esc(s.code)}</span>` : ''}
+      </div>
+      <span><span class="tag">${perm}</span></span>
+      <span><span class="tag ${expired ? 'off' : 'ok'}">${expireText(s)}</span></span>
+      <span class="fsize">${s.visits} 次</span>
+      <div class="acts">
+        <button class="act act-ghost" data-sact="copy">复制</button>
+        <button class="act act-del" data-sact="cancel">取消</button>
+      </div>
+    </div>`;
+  }).join('');
+  $('#shareRows').innerHTML = rows;
+  $('#shareEmpty').hidden = shares.length > 0;
+  $('#shareNum').textContent = shares.length;
+}
+$('#shareRows').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sact]');
+  if (!b) return;
+  const id = b.closest('.tr').dataset.id;
+  const s = shares.find((x) => x.id === id);
+  if (!s) return;
+  if (b.dataset.sact === 'copy') copyText(shareUrl(s) + (s.code ? `  提取码：${s.code}` : ''));
+  if (b.dataset.sact === 'cancel'){
+    openModal({
+      title: '取消分享',
+      body: `<p class="warn-text">取消后「${esc(s.name)}」的链接立即失效，已打开的人也无法继续访问。确定取消吗？</p>`,
+      ok: '取消分享',
+      onOk: () => {
+        shares = shares.filter((x) => x.id !== s.id);
+        renderShares();
+        renderFiles();
+        toast('分享已取消');
+      }
+    });
+  }
+});
+$('#toSharesList').addEventListener('click', () => { renderShares(); toast('列表已刷新'); });
+
+/* =========================================================
+   7. 回收站
+   ========================================================= */
+function renderTrash(){
+  const rows = trash.map((t) => {
+    const daysLeft = 30 - Math.floor((Date.now() - t.deletedAt) / 86400000);
+    return `<div class="tr" data-id="${t.id}">
+      <div class="file-cell">
+        <span class="fic ${badgeOf(t)}">${t.type === 'folder' ? '📁' : esc(badgeText(t))}</span>
+        <span class="fname" style="cursor:default">${esc(t.name)}</span>
+      </div>
+      <span class="fpath tags" style="font-size:12px">${esc(pathText(t.originalParent || t.parent))}</span>
+      <span class="fmtime">${fmtTime(t.deletedAt)}</span>
+      <span class="days ${daysLeft <= 7 ? 'warn' : ''}">${daysLeft > 0 ? daysLeft + ' 天' : '即将清除'}</span>
+      <div class="acts">
+        <button class="act act-blue" data-tact="restore">恢复</button>
+        <button class="act act-del" data-tact="purge">彻底删除</button>
+      </div>
+    </div>`;
+  }).join('');
+  $('#trashRows').innerHTML = rows;
+  $('#trashEmpty').hidden = trash.length > 0;
+  $('#trashNum').textContent = trash.length;
+}
+
+$('#trashRows').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tact]');
+  if (!b) return;
+  const id = b.closest('.tr').dataset.id;
+  const t = findTrash(id);
+  if (!t) return;
+  if (b.dataset.tact === 'restore'){
+    const group = t.batch ? trash.filter((x) => x.batch === t.batch) : [t];
+    const root = group.find((x) => x.id === t.id) || t;
+    let parent = root.originalParent || root.parent;
+    if (!findItem(parent) && parent !== 'root') parent = 'root';
+    group.forEach((x) => {
+      const moved = { ...x, mtime: Date.now() };
+      if (x.id === root.id) moved.parent = parent;
+      delete moved.deletedAt; delete moved.originalParent; delete moved.batch;
+      items.push(moved);
+    });
+    trash = trash.filter((x) => !group.some((g) => g.id === x.id));
+    renderTrash(); renderDrive();
+    toast(`已恢复到「${pathText(parent)}」`);
+  }
+  if (b.dataset.tact === 'purge'){
+    openModal({
+      title: '彻底删除',
+      body: `<p class="warn-text">「${esc(t.name)}」将被永久删除，<b>无法恢复</b>。确定继续吗？</p>`,
+      ok: '彻底删除',
+      onOk: () => {
+        const group = t.batch ? trash.filter((x) => x.batch === t.batch) : [t];
+        trash = trash.filter((x) => !group.some((g) => g.id === x.id));
+        renderTrash();
+        toast('已永久删除');
+      }
+    });
+  }
+});
+
+$('#emptyTrashBtn').addEventListener('click', () => {
+  if (!trash.length){ toast('回收站已经是空的'); return; }
+  openModal({
+    title: '清空回收站',
+    body: `<p class="warn-text">回收站中的 ${trash.length} 项内容将被永久删除，无法恢复。确定清空吗？</p>`,
+    ok: '清空',
+    onOk: () => {
+      trash = [];
+      renderTrash(); renderDrive();
+      toast('回收站已清空');
+    }
+  });
+});
+
+/* =========================================================
+   8. 上传
+   ========================================================= */
+const picker = $('#filePicker');
+let pending = [];
+$('#pickBtn').addEventListener('click', () => picker.click());
+picker.addEventListener('change', () => {
+  pending = Array.from(picker.files);
+  const el = $('#pickName');
+  if (pending.length){
+    el.textContent = pending.length === 1 ? pending[0].name : `已选择 ${pending.length} 个文件`;
+    el.classList.remove('empty');
+    $('#uploadBtn').disabled = false;
+  }
+});
+$('#uploadBtn').addEventListener('click', () => {
+  if (!pending.length) return;
+  const btn = $('#uploadBtn');
+  btn.disabled = true; btn.textContent = '上传中…';
+  const target = $('#uploadTarget').value || state.cwd;
+  setTimeout(() => {
+    pending.forEach((p) => {
+      items.unshift({ id: nid('f'), type: 'file', name: p.name, parent: target, size: p.size || 0, mtime: Date.now() });
+    });
+    const n = pending.length;
+    pending = [];
+    picker.value = '';
+    $('#pickName').textContent = '未选择文件';
+    $('#pickName').classList.add('is-empty');
+    btn.textContent = '上传';
+    renderDrive();
+    toast(`已上传 ${n} 个文件到「${pathText(target)}」`);
+  }, 900);
+});
+
+const dz = $('#dropZone');
+['dragenter','dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
+['dragleave','drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
+dz.addEventListener('drop', (e) => {
+  const files = Array.from(e.dataTransfer.files || []);
+  if (!files.length) return;
+  pending = files;
+  $('#pickName').textContent = files.length === 1 ? files[0].name : `已选择 ${files.length} 个文件`;
+  $('#pickName').classList.remove('is-empty');
+  $('#uploadBtn').disabled = false;
+  toast('已就绪，点「上传」完成入库');
+});
+
+/* =========================================================
+   9. 聊天
+   ========================================================= */
+const robotSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="4" y="8" width="16" height="11" rx="3.2"/><path d="M12 8V4.8"/><circle cx="12" cy="3.6" r="1.1"/>
+  <circle cx="9" cy="12.8" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12.8" r="1" fill="currentColor" stroke="none"/>
+  <path d="M9.6 15.9c.75.6 1.55.9 2.4.9s1.65-.3 2.4-.9"/></svg>`;
+
+const activeSession = () => state.sessions.find((s) => s.id === state.active) || state.sessions[0];
+
+function renderSessions(){
+  $('#sessList').innerHTML = state.sessions.map((s) => `
+    <button class="sess ${s.id === state.active ? 'on' : ''}" data-id="${s.id}">
+      <span class="sess-t">${esc(s.title)}</span>
+      <span class="sess-m">${s.msgs.length} 条消息</span>
+    </button>`).join('');
+  $('#sessCount').textContent = `${state.sessions.length} / 5`;
+  $('#sessMeta').textContent = `${state.sessions.length} / 5 个会话 · ${state.usedKb.toFixed(1)} / ${state.ctxQuota} KiB`;
+  $('#ctxHint').textContent = `${state.usedKb.toFixed(1)} / ${state.ctxQuota} KiB · ${state.sessions.length} 个会话`;
+  $('#ctxBar').style.width = Math.min(100, state.usedKb / state.ctxQuota * 100).toFixed(1) + '%';
+}
+$('#sessList').addEventListener('click', (e) => {
+  const b = e.target.closest('.sess');
+  if (!b) return;
+  state.active = b.dataset.id;
+  renderSessions(); renderChat();
+});
+$('#newSessBtn').addEventListener('click', () => {
+  if (state.sessions.length >= 5){ toast('会话已满 5 个，先删一个再新建'); return; }
+  const id = nid('s');
+  state.sessions.unshift({ id, title: `新会话 ${state.sessions.length + 1}`, msgs: [] });
+  state.active = id;
+  renderSessions(); renderChat();
+  toast('已新建会话');
+});
+$('#delSessBtn').addEventListener('click', () => {
+  if (state.sessions.length <= 1){ toast('至少保留一个会话'); return; }
+  const cur = activeSession();
+  state.sessions = state.sessions.filter((s) => s.id !== cur.id);
+  state.active = state.sessions[0].id;
+  renderSessions(); renderChat();
+  toast(`已删除「${cur.title}」`);
+});
+$('#compressBtn').addEventListener('click', () => {
+  state.usedKb = Math.max(0.4, +(state.usedKb * 0.55).toFixed(1));
+  renderSessions();
+  toast('上下文已压缩，旧消息折叠为摘要');
+});
+
+function renderChat(){
+  const s = activeSession();
+  $('#chatTitle').textContent = s.title;
+  $('#modelPill').textContent = state.model;
+  $('#modelSelect').value = state.model;
+  const box = $('#msgs');
+  if (!s.msgs.length){
+    box.innerHTML = `<div class="msg"><span class="avatar">${robotSvg}</span>
+      <div class="bubble">新的会话开始了。想聊什么？也可以从下方快捷按钮挑一个，或者先在设置里挂一个问答文件。</div></div>`;
+  } else {
+    box.innerHTML = s.msgs.map((m) => `<div class="msg ${m.role === 'user' ? 'user' : ''}">
+      <span class="avatar ${m.role === 'user' ? 'me' : ''}">${m.role === 'user' ? '我' : robotSvg}</span>
+      <div class="bubble">${esc(m.text)}${m.sources ? `<div class="src">${m.sources.map((x) => `<span class="src-i">${esc(x)}</span>`).join('')}</div>` : ''}</div>
+    </div>`).join('') + (state.busy ? `<div class="msg"><span class="avatar">${robotSvg}</span><div class="bubble"><div class="typing"><i></i><i></i><i></i></div></div></div>` : '');
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+function answer(q){
+  const text = q.trim();
+  const file = findItem(state.attach);
+  const prefix = file ? `（基于「${file.name}」作答）\n` : '';
+  if (/几点|时间|日期|今天|星期|周几/.test(text))
+    return { text: '2026 年 12 月 5 日，星期六，下午好。当前时区为北京时间（UTC+8）。' };
+  if (/你是谁|介绍|能做什么|帮助/.test(text))
+    return { text: '我是 TinyDrive 的聊天助手：能读网盘里的文件做摘要、提关键词、打标签，也能聊通用问题。\n\n想让我读文件，先在右侧「模型与问答文件」里选一个。' };
+  if (/摘要|总结|概括/.test(text)){
+    if (!file) return { text: '还没有挂载问答文件。打开右上角设置选一个文件，我再帮你精读。' };
+    return { text: `「${file.name}」约 ${fmtSize(file.size)}。\n\n• 主题：文件服务的一次收敛式改版\n• 结构：背景 → 范围 → 接口 → 风险 → 验收\n• 可执行项：文末排期按周拆分，可直接跟踪\n\n需要我按章节出更细的摘要吗？` };
+  }
+  if (/关键词/.test(text)) return { text: file ? `「${file.name}」的高频关键词：\n目录层级 · 在线预览 · 回收站 · 分享权限 · 分片上传` : '先选一个文件，我再抽取关键词。' };
+  if (/标签|分类/.test(text)) return { text: '建议归到「项目文档 / 内部协作」，标签：\n#迭代计划 #文件服务 #待跟进' };
+  if (/网盘|上传|下载|容量|空间|文件|目录|回收站|分享/.test(text))
+    return { text: `当前空间共 ${items.filter((i) => i.type === 'file').length} 个文件、${items.filter((i) => i.type === 'folder').length} 个文件夹，占用 ${fmtSize(items.filter((i) => i.type === 'file').reduce((s, i) => s + i.size, 0))}；回收站有 ${trash.length} 项，30 天内可恢复。` };
+  if (/一加一|计算|等于/.test(text)) return { text: '1 + 1 = 2。当然，如果你问的是布尔代数，那就是 1。' };
+  return { text: `${prefix}关于「${text}」，我建议按「现象—原因—可执行动作」三层来拆。你可以补一句背景，我按这个框架展开；如果是文件相关的问题，我先读文件再答。` };
+}
+
+function send(){
+  const input = $('#input');
+  const text = input.value.trim();
+  if (!text || state.busy) return;
+  const s = activeSession();
+  s.msgs.push({ role: 'user', text });
+  if (s.title.startsWith('新会话')) s.title = text.slice(0, 14);
+  input.value = ''; autosize();
+  state.busy = true;
+  renderSessions(); renderChat();
+
+  const q = text, useWeb = $('#webSwitch').checked;
+  setTimeout(() => {
+    const r = answer(q);
+    const payload = { role: 'ai', text: r.text };
+    if (useWeb && /新闻|最新|公开|查|搜|政策|天气/.test(q)) payload.sources = ['公开网页检索 · 演示来源 A', '公开网页检索 · 演示来源 B'];
+    s.msgs.push(payload);
+    state.busy = false;
+    state.usedKb = +(state.usedKb + 0.12).toFixed(2);
+    renderSessions(); renderChat();
+  }, 900 + Math.random() * 500);
+}
+$('#sendBtn').addEventListener('click', send);
+$('#input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); send(); }
+});
+function autosize(){
+  const el = $('#input');
+  el.style.height = 'auto';
+  el.style.height = Math.min(120, el.scrollHeight) + 'px';
+}
+$('#input').addEventListener('input', autosize);
+$$('.chip').forEach((c) => c.addEventListener('click', () => {
+  $('#input').value = c.dataset.prompt;
+  autosize();
+  send();
+}));
+
+function askFile(id){
+  if (!id) return;
+  state.attach = id;
+  syncAttach();
+  closePreview();
+  goChat();
+  const it = findItem(id);
+  const input = $('#input');
+  input.value = it && it.type === 'folder' ? `帮我整理一下「${it.name}」里的文件` : `帮我总结一下「${it && it.name}」`;
+  autosize();
+  setTimeout(() => input.focus(), 300);
+  toast(`已把「${it ? it.name : '文件'}」挂到问答上下文`);
+}
+
+function syncAttach(){
+  const file = findItem(state.attach);
+  if (file){
+    $('#attachChip').hidden = false;
+    $('#attachName').textContent = file.name.length > 18 ? file.name.slice(0, 17) + '…' : file.name;
+    $('#attachLine').hidden = false;
+    $('#attachLineName').textContent = file.name;
+  } else {
+    $('#attachChip').hidden = true;
+    $('#attachLine').hidden = true;
+  }
+  $('#fileSelect').value = file ? file.id : '';
+  $('#cfgVal').textContent = `${state.model} · ${file ? file.name : '未选文件'}`;
+}
+function renderFileSelect(){
+  const sel = $('#fileSelect');
+  const files = items.filter((i) => i.type === 'file');
+  sel.innerHTML = `<option value="">未选择文件</option>` + files.map((f) => {
+    const p = pathNames(f.parent).join('/');
+    return `<option value="${f.id}" ${state.attach === f.id ? 'selected' : ''}>${esc((p ? p + '/' : '') + f.name)}</option>`;
+  }).join('');
+}
+$('#clearAttach').addEventListener('click', () => { state.attach = null; syncAttach(); toast('已移除问答文件'); });
+$('#fileSelect').addEventListener('change', (e) => { state.attach = e.target.value || null; syncAttach(); });
+$('#modelSelect').addEventListener('change', (e) => {
+  state.model = e.target.value; syncAttach(); renderChat(); toast('模型已切换为 ' + state.model);
+});
+$('#fetchModelsBtn').addEventListener('click', () => {
+  $('#modelHint').textContent = '正在拉取模型列表…';
+  setTimeout(() => { $('#modelHint').textContent = '已获取 5 个模型'; toast('已刷新模型列表'); }, 800);
+});
+
+/* 聊天设置抽屉 */
+function openDrawer(){
+  renderFileSelect(); syncAttach();
+  $('#drawer').classList.add('on');
+  $('#scrim').classList.add('on');
+  $('#drawer').setAttribute('aria-hidden', 'false');
+}
+function closeDrawer(){
+  $('#drawer').classList.remove('on');
+  $('#scrim').classList.remove('on');
+  $('#drawer').setAttribute('aria-hidden', 'true');
+}
+$('#openDrawerBtn').addEventListener('click', openDrawer);
+$('#openDrawerBtn2').addEventListener('click', openDrawer);
+$('#drawerClose').addEventListener('click', closeDrawer);
+$('#scrim').addEventListener('click', closeDrawer);
+$('#clearChatBtn').addEventListener('click', () => {
+  activeSession().msgs = [];
+  renderSessions(); renderChat();
+  toast('当前会话已清空');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape'){ closePreview(); closeModal(); closeDrawer(); closeCtx(); }
+});
+
+/* =========================================================
+   10. 路由
+   ========================================================= */
+function goChat(){ location.hash = '#/chat'; }
+function go(h){ location.hash = h; }
+
+function applyHash(){
+  const h = location.hash || '#/home';
+  const isChat = h.startsWith('#/chat');
+  const isTrash = h === '#/trash';
+  const isShares = h === '#/shares';
+
+  $('#view-drive').classList.toggle('is-active', !isChat && !isTrash && !isShares);
+  $('#view-chat').classList.toggle('is-active', isChat);
+  $('#view-trash').classList.toggle('is-active', isTrash);
+  $('#view-shares').classList.toggle('is-active', isShares);
+  $('#fabBtn').hidden = isChat;
+  $('#globalBack').hidden = !(isChat || isTrash || isShares);
+  $('#brandSub').textContent = isChat ? 'AI 客服' : isTrash ? '回收站' : isShares ? '我的分享' : '云存储';
+
+  if (isChat){ renderFileSelect(); syncAttach(); renderSessions(); renderChat(); }
+  if (isTrash) renderTrash();
+  if (isShares) renderShares();
+  if (!isChat) renderDrive();
+  closePreview(); closeCtx(); closeDrawer();
+}
+window.addEventListener('hashchange', applyHash);
+$('#globalBack').addEventListener('click', () => go('#/home'));
+$('#fabBtn').addEventListener('click', () => { goChat(); setTimeout(() => $('#input').focus(), 300); });
+$('#aiEntry').addEventListener('click', () => { goChat(); setTimeout(() => $('#input').focus(), 300); });
+$('#logoutBtn').addEventListener('click', () => toast('已退出（演示）'));
+
+/* 侧栏导航 */
+$$('.nav-link').forEach((b) => b.addEventListener('click', () => go(b.dataset.nav === 'trash' ? '#/trash' : '#/shares')));
+
+/* 启动 */
+applyHash();
+renderDrive();
+renderFileSelect();
+syncAttach();
+autosize();
+</script>
+</body>
+</html>

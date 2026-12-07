@@ -63,6 +63,7 @@ bool UploadRepo::mark_completed(long long id) {
 bool UploadRepo::remove(long long id) {
     return DbPool::instance().exec_tx(
         {{"DELETE FROM upload_chunks WHERE upload_id = ?", {std::to_string(id)}},
+         {"DELETE FROM upload_targets WHERE upload_id = ?", {std::to_string(id)}},
          {"DELETE FROM uploads WHERE id = ?", {std::to_string(id)}}});
 }
 

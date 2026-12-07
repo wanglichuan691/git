@@ -38,6 +38,9 @@ public:
     static std::optional<std::string> read_content(const FileRecord& rec);
 
     bool remove_owned(long long uid, long long file_id);
+    bool purge_owned(long long uid, long long file_id);
+    std::optional<std::string> replace_spooled(long long uid, long long file_id,
+                                               const std::string& spool_path);
 
     std::vector<FileRecord> list(long long uid);
     std::vector<FileRecord> search(long long uid, const std::string& keyword);

@@ -93,29 +93,38 @@ def select_file(owner_id, conversation_id, file_id):
                      (file_id, conversation_id, owner_id))
 
 
+def select_model(owner_id, conversation_id, model):
+    with _connection(write=True) as conn:
+        _find(conn, owner_id, conversation_id)
+        conn.execute("UPDATE conversations SET model=? WHERE id=? AND owner_id=?",
+                     (model, conversation_id, owner_id))
+
+
 def _size_ok(context):
     if len(_encode(context).encode()) > CONTEXT_LIMIT:
         raise ConversationError(409, "会话已达到 256 KiB 上下文上限，请先压缩上下文。")
 
 
-def _turn(question, answer, kind, document=None, web_sources=None):
+def _turn(question, answer, kind, document=None, web_sources=None, activity=None):
     turn = {"user": question, "assistant": answer, "kind": kind}
     if document is not None:
         turn["document"] = document
     if web_sources is not None:
         turn["web_sources"] = web_sources
+    if activity is not None:
+        turn["activity"] = activity
     return turn
 
 
 def append_turn(owner_id, conversation_id, question, answer, kind, *,
-                revision=None, model=None, document=None, web_sources=None, web_evidence=None):
+                revision=None, model=None, document=None, web_sources=None, web_evidence=None, activity=None):
     with _connection(write=True) as conn:
         row = _find(conn, owner_id, conversation_id)
         if revision is not None and row["revision"] != revision:
             raise ConversationError(409, "会话在等待回复时已更新，请重新提问。")
         context = json.loads(row["context"])
         title = row["title"] if context["turns"] else question.splitlines()[0][:36]
-        context["turns"].append(_turn(question, answer, kind, document, web_sources))
+        context["turns"].append(_turn(question, answer, kind, document, web_sources, activity))
         if web_evidence is not None:
             if web_evidence:
                 context["web_evidence"] = web_evidence
@@ -204,6 +213,17 @@ def _summarize_files(existing, turns):
             "summary": _summarize(prior.get("summary", ""), group),
         }
     return dict(list(summaries.items())[-8:])
+
+
+def clear_conversation(owner_id, conversation_id):
+    with _connection(write=True) as conn:
+        _find(conn, owner_id, conversation_id)
+        conn.execute("""
+            UPDATE conversations SET context=?, revision=revision+1,
+                updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id=? AND owner_id=?
+        """, (_encode(_EMPTY), conversation_id, owner_id))
+        return _describe(_find(conn, owner_id, conversation_id), include_context=True)
 
 
 def compact_conversation(owner_id, conversation_id):

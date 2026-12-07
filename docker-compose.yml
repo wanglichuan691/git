@@ -29,6 +29,7 @@ services:
         condition: service_healthy  # 等 MySQL 就绪再起，应用启动即建连接池
     volumes:
       - ./data:/data  # 文件实体和日志保存在宿主机项目的 data/ 下
+      - preview_data:/preview-cache:ro
 
   ai:
     build:
@@ -42,9 +43,11 @@ services:
       - ./data:/data:ro  # AI 服务只读文件实体
       - ./ai_service/config:/ai/config:ro
       - chat_data:/chat-state
+      - preview_data:/preview-cache
     environment:
       SERVICE_TOKEN: tinydrive-internal-dev-token  # 与 C++ 默认 -ait 一致，生产必须覆盖
 
 volumes:
   mysql_data:
   chat_data:
+  preview_data:

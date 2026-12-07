@@ -11,6 +11,8 @@
 - **业务闭环**：注册登录、内存 Session、盐化 SHA-256 密码哈希、参数化 SQL（mysql_stmt）、文件上传/下载/删除/列表/分享链接（过期 410）
 - **大文件**：流式上传（body 直写磁盘，内存占用与文件大小无关）、sendfile 零拷贝下载、HTTP Range 断点续传
 - **分片与去重**：分片上传 + 断点续传、SHA-256 内容寻址秒传/去重（引用计数 + 条件删除防并发竞态）
+- **云盘工作区**：多级目录、搜索与筛选、批次回收站、带提取码和读写权限的公开分享
+- **文档预览**：文本、Markdown、图片、PDF；Office/OpenDocument 经 LibreOffice 异步转 PDF，按内容哈希缓存，保留原件下载
 - **过载保护**：每用户令牌桶限流（429）+ 线程池有界队列背压（503）
 - **AI 分析**：C++ 管文件与权限，Python 服务做内容理解——异步任务、摘要/关键词/分类建议、用户确认后才写标签、按 (SHA-256, 任务类型, 模型版本) 缓存复用结果
 - **工程化**：Docker Compose 一键部署、ctest 单元/回归测试、`/metrics` Prometheus 风格监控
@@ -57,6 +59,8 @@ cmake --build build -j
 
 浏览器续传逻辑的回归测试可用 Node.js 20+ 运行 `node --test tests/upload_resume.test.cjs`。
 
+前后端联调、公开分享权限和浏览器验收说明见 [前端功能验收](docs/frontend-integration.md)。
+
 ### 面试动手实验
 
 在 Linux 上安装 MySQL 8（`mysqld`、`mysql`）和 `strace`，构建后运行 `python3 tests/interview_lab.py`。脚本会在每个现象出现前暂停，让你先预测，再对照真实的系统调用和 SQL 记录。可用 `network`、`storage` 或 `complete` 参数单独运行一组，用 `--batch` 跳过暂停。数据库和上传文件都在临时目录，退出时清理。
@@ -64,7 +68,7 @@ cmake --build build -j
 ## 运行（本机）
 
 ```bash
-mysql -u<用户> -p <库名> < sql/001_init.sql   # 依次执行 001~006
+mysql -u<用户> -p <库名> < sql/001_init.sql   # 依次执行 001~009
 ./build/tinydrive -p 9000 -t 4 \
     -dh 127.0.0.1 -du <用户> -dw <密码> -dd <库名> \
     -sd /data/files -w ./web -l /data/log
@@ -93,7 +97,7 @@ docker compose up -d        # http://localhost:9000
 | GET/DELETE | `/api/files/{id}` | 下载（支持 Range）/ 删除 |
 | GET | `/api/files` | 列表 |
 | POST | `/api/files/{id}/share` | 创建分享链接 |
-| GET | `/s/{token}` | 分享下载（过期 410） |
+| GET | `/s/{token}` | 公开提取页（支持提取码、文件夹浏览和下载） |
 | POST | `/api/uploads` | 创建分片上传任务 |
 | PUT | `/api/uploads/{id}/chunks/{n}` | 传分片（≤16MB，幂等） |
 | GET | `/api/uploads/{id}` | 查进度（断点续传依据） |
@@ -106,6 +110,28 @@ docker compose up -d        # http://localhost:9000
 | POST | `/api/files/{id}/tags/confirm` | 确认 AI 建议标签（用户确认才生效） |
 | POST | `/internal/ai/results` | Python 回调（内部密钥校验） |
 | GET | `/metrics` | Prometheus 文本指标 |
+
+工作区接口与页面验收记录见 [前后端联调验收](docs/frontend-integration.md)。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/tree`、`/api/items` | 目录树、列表与全盘搜索/筛选/排序 |
+| POST | `/api/folders` | 新建文件夹 |
+| PATCH/DELETE | `/api/items/{id}` | 重命名/移动、软删除整树 |
+| GET | `/api/items/{id}/content` | 真实内容预览，Office 转换中返回 202 |
+| GET | `/api/quota`、`/api/trash` | 容量和批次回收站 |
+| POST | `/api/trash/{batch}/restore` | 恢复整批文件 |
+| DELETE | `/api/trash/{batch}`、`/api/trash` | 彻底删除、清空 |
+| GET/POST | `/api/shares` | 管理或创建分享 |
+| DELETE | `/api/shares/{id}` | 取消分享，公开访问立即失效 |
+
+### Office 文档预览
+
+Compose 的 AI 镜像包含 LibreOffice 和中文字体，支持 `doc/docx/xls/xlsx/ppt/pptx/odt/ods/odp/rtf`。首次打开时后台转换，页面显示排队或转换进度，完成后在原预览抽屉显示 PDF；下载按钮始终下载原文件。
+
+单份 Office 文档最多 50 MiB，单次转换限时 60 秒，并发转换最多 2 个，排队与转换中的任务共最多 32 个。转换结果按内容哈希和格式保存在 `preview_data` 卷；覆盖文件后新内容会生成独立预览。缓存预算 512 MiB、保留期 7 天，在转换结束时清理。损坏、加密、超限或转换失败的文件显示实际错误，可重试或下载查看。
+
+本地运行时需安装 LibreOffice 和中文字体。Python 的 `PREVIEW_CACHE_DIR` 与 C++ 的 `-pc` 必须指向同一个目录；两者默认均使用文件存储目录下的 `previews/`。文件预览仍由 C++ 检查账号和文件状态，缓存目录不作为静态站点公开。
 
 ### 浏览器分片续传
 
@@ -167,6 +193,10 @@ BLOB_DIR=<存储目录>/blobs ai_service/venv/bin/uvicorn --app-dir ai_service m
 
 每个账号最多保留五个独立会话。关闭页面或重启服务后，重新登录可以打开之前的会话。达到五个时，手动删除一个会话即可新建。
 
+回复任务按会话独立运行。同一会话等待回复时，可以切换查看其他会话、新建或删除会话，也可以在另一会话提问；后台答案只写回发起它的会话。侧栏显示正在回复的会话，输入草稿随会话保留。「停止回复」取消当前任务；删除或清空会话也会取消任务，迟到结果不会重新写入。页面显示查询、生成和核对阶段及已用时间，异常和超时会结束等待。
+
+普通聊天及记忆操作不额外请求模型验收；联网事实和文件问答保留证据核对。服务最多同时处理 8 个模型任务，同一会话只允许一个未结束的任务。
+
 每个会话按聊天记录和摘要序列化后的 UTF-8 字节计量，上限是 256 KiB。发起大模型问答前会预留最多 8 KiB 给回复。模型自身的上下文窗口取决于中转站所选模型。「压缩上下文」在服务器本地保留近期问答，把较早内容提取为短摘要。原始的早期消息会被替换。压缩后的文字问答摘要会用于后续追问。
 
 会话单独存放在 Compose 的 `chat_data` 命名卷中，容器内数据库路径为 `/chat-state/conversations.sqlite3`。普通的 `docker compose down` 会保留该卷。`docker compose down -v` 会删除会话和 MySQL 的命名卷。
@@ -177,10 +207,11 @@ BLOB_DIR=<存储目录>/blobs ai_service/venv/bin/uvicorn --app-dir ai_service m
 | --- | --- |
 | POST | `/api/ai/models`、`/api/ai/chat` |
 | GET | `/api/ai/chat/{id}` |
+| POST | `/api/ai/chat/{id}/cancel` |
 | GET、POST | `/api/ai/access` |
 | GET、POST | `/api/ai/conversations` |
 | GET、DELETE | `/api/ai/conversations/{id}` |
-| POST | `/api/ai/conversations/{id}/turns`、`/api/ai/conversations/{id}/compact`、`/api/ai/conversations/{id}/selection` |
+| POST | `/api/ai/conversations/{id}/turns`、`/api/ai/conversations/{id}/compact`、`/api/ai/conversations/{id}/clear`、`/api/ai/conversations/{id}/selection`、`/api/ai/conversations/{id}/model` |
 
 ## 压测
 

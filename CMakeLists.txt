@@ -37,6 +37,7 @@ add_library(tinydrive_core STATIC
     src/repo/db.cpp
     src/repo/user_repo.cpp
     src/repo/file_repo.cpp
+    src/repo/node_repo.cpp
     src/repo/share_repo.cpp
     src/repo/upload_repo.cpp
     src/repo/ai_repo.cpp
@@ -66,9 +67,14 @@ endif()
 
 # ---- 单元/回归测试（ctest）----
 enable_testing()
-foreach(t core_smoke router_smoke http_smoke http_regress file_repo_smoke)
+foreach(t core_smoke router_smoke http_smoke http_regress file_repo_smoke node_repo_smoke)
     add_executable(${t} tests/${t}.cpp)
-    target_link_libraries(${t} PRIVATE tinydrive_core)
+    if(TINYDRIVE_STATIC)
+        target_link_libraries(${t} PRIVATE tinydrive_core mysqlclient ssl crypto z zstd resolv dl)
+        target_link_options(${t} PRIVATE -static)
+    else()
+        target_link_libraries(${t} PRIVATE tinydrive_core)
+    endif()
     # 部分测试通过 assert 执行被测调用，Release 也必须保留这些断言。
     target_compile_options(${t} PRIVATE -UNDEBUG)
     add_test(NAME ${t} COMMAND ${t})

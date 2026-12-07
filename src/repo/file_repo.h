@@ -35,6 +35,7 @@ public:
     std::optional<long long> create_with_blob(long long owner_id, const std::string& filename,
                                               long long size_bytes, long long blob_id);
     std::optional<FileRecord> find_by_id(long long id);
+    std::optional<FileRecord> find_by_id_any(long long id);
     std::vector<FileRecord> list_by_owner(long long owner_id);
     std::vector<FileRecord> search_by_owner(
     long long owner_id, const std::string& keyword);

@@ -74,6 +74,14 @@ std::optional<long long> FileRepo::create_with_blob(long long owner_id,
 
 std::optional<FileRecord> FileRepo::find_by_id(long long id) {
     auto rows = DbPool::instance().exec(
+        std::string("SELECT ") + kFileColumns + kFileJoin + "WHERE f.id = ? AND f.deleted_at IS NULL",
+        {std::to_string(id)});
+    if (!rows || rows->empty()) return std::nullopt;
+    return row_to_file((*rows)[0]);
+}
+
+std::optional<FileRecord> FileRepo::find_by_id_any(long long id) {
+    auto rows = DbPool::instance().exec(
         std::string("SELECT ") + kFileColumns + kFileJoin + "WHERE f.id = ?",
         {std::to_string(id)});
     if (!rows || rows->empty()) return std::nullopt;
@@ -83,7 +91,7 @@ std::optional<FileRecord> FileRepo::find_by_id(long long id) {
 std::vector<FileRecord> FileRepo::list_by_owner(long long owner_id) {
     auto rows = DbPool::instance().exec(
         std::string("SELECT ") + kFileColumns + kFileJoin +
-            "WHERE f.owner_id = ? ORDER BY f.id DESC",
+            "WHERE f.owner_id = ? AND f.deleted_at IS NULL ORDER BY f.id DESC",
         {std::to_string(owner_id)});
     std::vector<FileRecord> out;
     if (rows) {
@@ -97,7 +105,7 @@ std::vector<FileRecord> FileRepo::search_by_owner(
 {
     auto rows = DbPool::instance().exec(
         std::string("SELECT ") + kFileColumns + kFileJoin +
-        "WHERE f.owner_id = ? AND f.filename LIKE ? ESCAPE '!' "
+        "WHERE f.owner_id = ? AND f.deleted_at IS NULL AND f.filename LIKE ? ESCAPE '!' "
         "ORDER BY f.id DESC LIMIT ?",
         {std::to_string(owner_id), like_pattern(keyword),
          std::to_string(100)});

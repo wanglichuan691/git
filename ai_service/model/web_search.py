@@ -1,8 +1,11 @@
 """Bounded search of public web snippets for TinyDrive chat."""
 
+import http.client
 import ipaddress
 import json
 import re
+import socket
+import ssl
 import unicodedata
 import urllib.error
 import urllib.request
@@ -16,6 +19,9 @@ _BING_HOSTS = {"www.bing.com", "cn.bing.com"}
 _BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 _MAX_RESULTS = 4
 _MAX_BYTES = 512 * 1024
+_MAX_PAGE_BYTES = 1024 * 1024
+_MAX_PAGE_CHARS = 12_000
+_MAX_REDIRECTS = 3
 _MAX_QUERY_CHARS = 400
 _QUESTION_PREFIX = re.compile(r"^(?:(?:你好|您好|请问|我想知道|我想了解|帮我(?:查一下|查查|搜索|查)?|请帮我(?:查一下|搜索)?|能不能|能否|你能不能|你能|(?:如果|假如|假设)(?:我们|我)?(?:现在)?(?:在|去))[，,：:\s]*)+")
 _QUESTION_END = re.compile(r"(?:可以吗|行不行|怎么样|吗|呢|呀|啊)[？?。！!\s]*$")
@@ -30,6 +36,29 @@ class SearchError(Exception):
     pass
 
 
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, address, port, timeout):
+        super().__init__(host, port, timeout=timeout)
+        self._address = address
+
+    def connect(self):
+        self.sock = socket.create_connection((self._address, self.port), self.timeout, self.source_address)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, address, port, timeout):
+        super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())
+        self._address = address
+
+    def connect(self):
+        self.sock = socket.create_connection((self._address, self.port), self.timeout, self.source_address)
+        try:
+            self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
+        except BaseException:
+            self.close()
+            raise
+
+
 class _SearchRedirects(urllib.request.HTTPRedirectHandler):
     max_redirections = 1
 
@@ -40,9 +69,6 @@ class _SearchRedirects(urllib.request.HTTPRedirectHandler):
                 or target.username is not None or target.password is not None or target.port not in (None, 443)):
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-_opener = urllib.request.build_opener(_SearchRedirects())
 
 
 class _LiteResults(HTMLParser):
@@ -91,6 +117,49 @@ class _PlainText(HTMLParser):
         self.parts.append(data)
 
 
+class _WebPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.title_parts = []
+        self.descriptions = []
+        self.has_scripts = False
+        self._title = False
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self.has_scripts = True
+        if tag == "meta" and not self._skip:
+            attributes = dict(attrs)
+            name = (attributes.get("name") or attributes.get("property") or "").lower()
+            description = " ".join((attributes.get("content") or "").split())[:2000]
+            if (name in ("description", "og:description", "twitter:description") and description
+                    and description not in self.descriptions and len(self.descriptions) < 3):
+                self.descriptions.append(description)
+        if tag in ("script", "style", "noscript", "svg"):
+            self._skip += 1
+        self._title = tag == "title"
+        if tag in ("p", "br", "div", "section", "article", "li", "h1", "h2", "h3", "tr"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "noscript", "svg") and self._skip:
+            self._skip -= 1
+        if tag == "title":
+            self._title = False
+        if tag in ("p", "div", "section", "article", "li", "h1", "h2", "h3", "tr"):
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._title:
+            self.title_parts.append(data)
+        elif data:
+            self.parts.append(data)
+
+
 def _lite_destination(href):
     try:
         parsed = urlsplit(urljoin(_LITE_URL, href))
@@ -123,7 +192,8 @@ def _public_url(value):
 
 
 def _read(url, headers):
-    with _opener.open(urllib.request.Request(url, headers=headers), timeout=6) as response:
+    with urllib.request.build_opener(_SearchRedirects()).open(
+            urllib.request.Request(url, headers=headers), timeout=6) as response:
         if response.status != 200:
             raise SearchError("搜索服务暂时限制了请求，请稍后再试。")
         data = response.read(_MAX_BYTES + 1)
@@ -134,6 +204,118 @@ def _read(url, headers):
 
 def get_json(endpoint, params):
     return json.loads(_read(endpoint + "?" + urlencode(params), {"Accept": "application/json"}))
+
+
+def _global_address(parsed):
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        rows = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+        addresses = []
+        for row in rows:
+            address = ipaddress.ip_address(row[4][0])
+            if not address.is_global:
+                raise SearchError("网页域名解析到了非公网地址，已拒绝访问。")
+            addresses.append(address.compressed)
+        if not addresses:
+            raise SearchError("网页域名没有可用地址。")
+        return addresses[0], port
+    except SearchError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise SearchError("网页域名解析失败或地址无效。") from exc
+
+
+def _open_public(url):
+    parsed = urlsplit(url)
+    address, port = _global_address(parsed)
+    connection_type = _PinnedHTTPSConnection if parsed.scheme == "https" else _PinnedHTTPConnection
+    connection = connection_type(parsed.hostname, address, port, 10)
+    target = (parsed.path or "/") + ("?" + parsed.query if parsed.query else "")
+    host = parsed.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    if parsed.port is not None:
+        host += f":{parsed.port}"
+    try:
+        connection.request("GET", target, headers={
+            "Host": host,
+            "Accept": "text/html,application/json,text/plain",
+            "Accept-Encoding": "identity",
+            "User-Agent": "TinyDrive/1.0",
+            "Connection": "close",
+        })
+        response = connection.getresponse()
+    except BaseException:
+        connection.close()
+        raise
+    return connection, response
+
+
+def fetch(url):
+    current = _public_url(url)
+    if not current:
+        raise SearchError("这个网页地址无效或不允许访问。")
+    try:
+        for redirect_count in range(_MAX_REDIRECTS + 1):
+            connection, response = _open_public(current)
+            try:
+                if response.status in (301, 302, 303, 307, 308):
+                    if redirect_count >= _MAX_REDIRECTS:
+                        raise SearchError("网页重定向次数过多。")
+                    target = _public_url(urljoin(current, response.headers.get("Location") or ""))
+                    if not target or (urlsplit(current).scheme == "https" and urlsplit(target).scheme != "https"):
+                        raise SearchError("网页重定向目标无效或会降低连接安全性。")
+                    current = target
+                    continue
+                if response.status == 429:
+                    raise SearchError("网页请求过于频繁，请稍后再试。")
+                if response.status != 200:
+                    raise SearchError("网页读取失败，网站可能拒绝了访问。")
+                content_type = response.headers.get_content_type()
+                if content_type not in ("text/html", "application/json", "text/plain"):
+                    raise SearchError("暂时只支持读取 HTML、JSON 和纯文本网页。")
+                data = response.read(_MAX_PAGE_BYTES + 1)
+                charset = response.headers.get_content_charset() or "utf-8"
+                final_url = current
+                break
+            finally:
+                connection.close()
+        if len(data) > _MAX_PAGE_BYTES:
+            raise SearchError("网页内容过大，请换一个页面。")
+        raw = data.decode(charset, errors="replace")
+        parser = None
+        if content_type == "text/html":
+            parser = _WebPage()
+            parser.feed(raw)
+            parser.close()
+            raw = "".join(parser.parts)
+            title = " ".join("".join(parser.title_parts).split())[:160]
+        else:
+            title = final_url
+        text = "\n".join(line for line in (" ".join(line.split()) for line in raw.splitlines()) if line)
+        content_kind = "body"
+        if not text and parser is not None and parser.descriptions:
+            content_kind = "metadata"
+            text = ("以下仅为网页标题和简介，未取得完整正文。\n"
+                    + (f"网页标题：{title}\n" if title else "")
+                    + "网页简介：" + "\n".join(parser.descriptions))
+        if not text:
+            if parser is not None and parser.has_scripts:
+                raise SearchError("网页返回了脚本加载框架，正文需要运行 JavaScript，当前未取得可读正文。")
+            raise SearchError("网页里没有可读取的正文。")
+        title = title or final_url
+        return {
+            "title": title,
+            "url": final_url,
+            "text": text[:_MAX_PAGE_CHARS],
+            "content_kind": content_kind,
+            "truncated": len(text) > _MAX_PAGE_CHARS,
+            "sources": [{"title": title, "url": final_url, "snippet": text[:500]}],
+        }
+    except SearchError:
+        raise
+    except (OSError, ValueError, LookupError, UnicodeError, AssertionError, http.client.HTTPException) as exc:
+        raise SearchError("网页暂时无法读取，请稍后重试。") from exc
 
 
 def prepare_query(question):

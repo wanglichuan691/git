@@ -1,9 +1,11 @@
 {
   "api_url": "https://relay.example.com/v1",
   "api_format": "chat_completions",
+  "model_options": {},
   "api_key": "",
   "allowed_users": ["your-tinydrive-username"],
   "access_code": "",
   "web_search_provider": "auto",
-  "web_search_api_key": ""
+  "web_search_api_key": "",
+  "embedding_model": "text-embedding-3-small"
 }
